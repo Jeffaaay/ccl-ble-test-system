@@ -1,0 +1,21 @@
+Third-party notices for the A01 firmware image
+
+FreeRTOS Kernel V11.2.0 (MIT)
+Copyright (C) 2021 Amazon.com, Inc. or its affiliates. All Rights Reserved.
+https://github.com/FreeRTOS/FreeRTOS-Kernel/tree/V11.2.0
+See licenses/kernel.txt
+
+STM32F1 HAL v1.1.10 (BSD-3-Clause)
+Copyright 2016 STMicroelectronics. All rights reserved.
+https://github.com/STMicroelectronics/stm32f1xx-hal-driver/tree/v1.1.10
+See licenses/hal.txt
+
+CMSIS Device F1 v4.3.5 (Apache-2.0)
+Copyright (c) 2017-2021 STMicroelectronics.
+https://github.com/STMicroelectronics/cmsis-device-f1/tree/v4.3.5
+See licenses/device.txt
+
+CMSIS Core 5.9.0 (Apache-2.0)
+Copyright (c) 2009-2021 Arm Limited. All rights reserved.
+https://github.com/ARM-software/CMSIS_5/tree/5.9.0
+See licenses/core.txt
