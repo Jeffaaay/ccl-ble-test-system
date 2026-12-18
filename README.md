@@ -1,6 +1,27 @@
-# 一号机 · A01 八路切换板首次联调
+# CCL 蓝牙标签测试 · 一号机现场工具
 
-**[点这里下载 Windows 现场包](https://github.com/Jeffaaay/ccl-ble-test-system/releases/download/v0.1.0/CCL-Switch-A01-v0.1.0-Quickstart-Windows.zip)**　[发布页与校验值](https://github.com/Jeffaaay/ccl-ble-test-system/releases/tag/v0.1.0)
+## JS320 电压测试
+
+**[下载 JS320 测试包 · Windows 64 位](https://github.com/Jeffaaay/ccl-ble-test-system/releases/download/js320-v0.1.0/CCL-JS320-USB-Windows-x64.zip)**　[v0.1.0 发布说明](https://github.com/Jeffaaay/ccl-ble-test-system/releases/tag/js320-v0.1.0) · [操作说明与源码](tools/js320/)
+
+现场直接下载上面的 ZIP，无需安装 Git 或 Python。只测 USB 采集时，不用接切换板、标签或 CMP180，也不用烧录。
+
+1. 将 ZIP **全部解压**，保留 `_internal` 文件夹。
+2. 沿用已验证的独立测试接线，用 USB 连上一台或两台 JS320。先关闭其他正在读仪器的软件。
+3. 双击 **`Test-JS320.exe`**，核对显示的序列号和实际连接的仪器数量。
+4. 将 `Results` 里新生成的 ZIP 私发给软件同事。即使显示 ERROR 也请回传。没生成文件时请发报错截图。
+
+每台独立采集 200 ms，结果包含摘要、波形图和 CSV。采集完整只说明收到了连续的电压数据。八路切换和标签合格判定另行验证。
+
+---
+
+## 切换板空载测试
+
+**只适用于四根独立使能线的 A01 板。** 同组正负开关共用一根使能线的板子请勿使用下方固件。走线未核实时请先暂停烧录。
+
+## A01 · 四使能板专用
+
+**[下载旧版 A01 四使能切换板专用包](https://github.com/Jeffaaay/ccl-ble-test-system/releases/download/v0.1.0/CCL-Switch-A01-v0.1.0-Quickstart-Windows.zip)**　[发布页与校验值](https://github.com/Jeffaaay/ccl-ble-test-system/releases/tag/v0.1.0)
 
 下载和烧录不需要 GitHub 账号或编译器。选文件名带 **Quickstart** 的 ZIP，右键「全部解压」，先打开 **`START-HERE.html`** 看接线图。首测只用一块板，先让电脑收到回复，再看开关动作。**暂不接产品、电池、JS320、CMP180 或 PLC。**
 
@@ -67,6 +88,8 @@ git clone https://github.com/Jeffaaay/ccl-ble-test-system.git
 cd ccl-ble-test-system
 ```
 
-源码仓库不含编译好的 HEX。需要现场烧录请用本页最上方的 ZIP。[固件构建及协议](firmware/stm32-switch/README.md) · [测试命令](tools/bench/README.md) · [ST-LINK/V2 引脚表](https://www.st.com/resource/en/user_manual/dm00026748-st-link-v2-in-circuit-debugger-programmer-for-stm8-and-stm32-stmicroelectronics.pdf#page=12) · [TMUX7308F 引脚与使能](https://www.ti.com/lit/ds/symlink/tmux7308f.pdf#page=3)
+已有本仓库的同事可在本地 main 分支运行 `git pull --ff-only` 更新源码。需要直接运行的 EXE 或烧录用的 HEX，请按上面的测试项目选择下载包。GitHub 的 Code → Download ZIP 只包含源码。
 
-本版本用于台架联调，未完成实板验证。JS320 采集、CMP180 射频、PLC 和喷码由整机软件负责。
+[JS320 采集与测试](tools/js320/) · [固件构建及协议](firmware/stm32-switch/README.md) · [测试命令](tools/bench/README.md) · [ST-LINK/V2 引脚表](https://www.st.com/resource/en/user_manual/dm00026748-st-link-v2-in-circuit-debugger-programmer-for-stm8-and-stm32-stmicroelectronics.pdf#page=12) · [TMUX7308F 引脚与使能](https://www.ti.com/lit/ds/symlink/tmux7308f.pdf#page=3)
+
+目前提供独立台架工具。切换板与 JS320 的联动、CMP180 射频、PLC 和喷码仍需整机联调。
