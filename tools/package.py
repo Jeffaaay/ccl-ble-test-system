@@ -14,10 +14,10 @@ def main():
     if sha256(IMAGE.read_bytes()).hexdigest() != checksum.read_text().split()[0]:
         raise ValueError("Firmware hash mismatch")
     files = [IMAGE, checksum, FW / "NOTICE.txt"]
-    files += [ROOT / "tools/flash" / name for name in ("Flash-A01.cmd", "Flash-A01.ps1", "README.md")]
+    files += [ROOT / "tools/flash" / name for name in ("Flash-A01.cmd", "Flash-A01.ps1", "README.md", "START-HERE.html")]
     files += [BUILD / "licenses" / (name+".txt") for name in ("core","device","hal","kernel")]
-    files += [ROOT / "tools/bench" / name for name in ("switch_test.py","README.md","test_switch_test.py")]
-    kit = ROOT / "dist" / (IMAGE.stem + "-Windows.zip")
+    files += [ROOT / "tools/bench" / name for name in ("switch_test.py", "README.md", "test_switch_test.py", "Test-A01.cmd", "first_test.py")]
+    kit = ROOT / "dist" / (IMAGE.stem + "-Quickstart-Windows.zip")
     kit.parent.mkdir(exist_ok=True)
     with ZipFile(kit,"w",ZIP_DEFLATED) as z:
         for f in files:
