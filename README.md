@@ -1,13 +1,12 @@
 # CCL 蓝牙标签测试 · 三机联调
 
-**用 WorkBuddy 烧一号机**　先看[板型对照和可复制指令](windows/README.md)。当前入口为 `windows\Flash-M1-8TO1-PA3.cmd`。默认仅检查文件。二、三号机使用电脑程序即可。
+**现场只下载一份 [CCL-Field.zip](https://github.com/Jeffaaay/ccl-ble-test-system/releases/latest/download/CCL-Field.zip)**。内含三台机共用的 Windows x64 电脑程序和一号机八选一固件。现场电脑不用安装 Git 或 Python。
 
-| 下载 | 第一步 |
-|---|---|
-| [一号机八选一板固件 8TO1 v0.1.0 与烧录工具](https://github.com/Jeffaaay/ccl-ble-test-system/releases/download/field-v0.2.3/CCL-Switch-8TO1-v0.1.0-Quickstart-Windows.zip) | 核对实板，按包内《先看这里》空载烧录和逐路检查 |
-| [三台机共用电脑程序 v0.2.3（Windows x64）](https://github.com/Jeffaaay/ccl-ble-test-system/releases/download/field-v0.2.3/CCL-Field-v0.2.3-Windows-x64.zip) | 每台电脑各解压一份，双击 `CCL-Field.exe`，选 0 离线自检 |
+1. 完整解压一次，打开 `CCL-Field`，先读《先看这里》。双击 `启动测试.cmd`，选 0 离线自检。
+2. 电脑程序、配置和历史记录都在 `Station`。更新时先停机备份，按总包内说明更新同一个目录。保留本机设置、查重库、`Results` 和 `data`。请只转发原始 ZIP。
+3. 只有一号机使用 `M1-8TO1-PA3` 文件夹。更新电脑程序不会烧录。二、三号机直接使用电脑程序。
 
-两个 ZIP 分别完整解压到新目录。保留旧配置和测试记录。更新电脑软件不会烧录板卡。现场接线、参数与操作见[现场先看](station/docs/现场先看.txt)。
+若已在用 Git，可按[板型对照和 WorkBuddy 指令](windows/README.md)操作。现场接线和参数见[现场先看](station/docs/现场先看.txt)。
 
 ## 一号机，一台 JS320 顺序测八路
 
@@ -32,6 +31,13 @@ HOLD 需人工核对。PLC、喷码和贴标仅预览，不向机构下发动作
 
 已有本仓库的电脑先确认在 `main`、工作区干净且 `origin` 指向本项目，再执行 `git pull --ff-only origin main`。首次下载执行 `git clone https://github.com/Jeffaaay/ccl-ble-test-system.git`。已有本地改动时请保留原目录，另选新目录克隆。
 
-在 [windows](windows/) 找到上面两份 ZIP，按需解压。用 `Get-FileHash .\windows\*.zip` 核对 [SHA256SUMS](windows/SHA256SUMS)。不要直接从源码目录调用烧录脚本。
+[windows](windows/) 保留两个独立构建输入和 [SHA256SUMS](windows/SHA256SUMS)，用于 Git 更新和单独调试。对外只分发总包。维护者更新两份输入中有变化的组件和校验值后，在仓库根目录执行下列命令。
+
+```powershell
+python -B tools/package_field_kit.py
+python -B -m unittest discover -s tools/field_kit
+```
+
+测试通过后将 `dist/CCL-Field.zip` 作为对应提交的最新 GitHub Release 附件，保持文件名不变。确认下载校验值一致后替换同名转发包。请勿把使用过的现场目录或实际配置加入发布包。
 
 [联调程序源码与测试](station/) · [STM32 固件与通信协议](firmware/stm32-switch/) · [JS320 采集工具](tools/js320/)

@@ -1,5 +1,7 @@
 # 一号机烧录与三台机的软件
 
+现场转发只需 [CCL-Field.zip](https://github.com/Jeffaaay/ccl-ble-test-system/releases/latest/download/CCL-Field.zip)。解压后双击总包中的 `启动测试.cmd`。下面的命令适用于通过 Git 更新的仓库。
+
 一号机八选一实板用 **M1-8TO1-PA3**。M1 指一号机，8TO1 指八选一，PA3 指使能脚。二、三号机用电脑程序，无需烧这块板。
 
 | 实板 | 硬件人员断电核对 | 烧录文件与板卡回报 |
