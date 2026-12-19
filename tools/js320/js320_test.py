@@ -20,13 +20,13 @@ else:
     from voltage_plot import render_svg
 
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 RATE = 1_000_000
 COUNT = 200_000
 
 
 class Window:
-    """One contiguous native-rate window, owned by one instrument."""
+    """One contiguous 1 MS/s output window, owned by one instrument."""
 
     def __init__(self, path):
         self.path = path
@@ -34,6 +34,7 @@ class Window:
         self.topic = path + "/s/v/!data"
         self.data = np.empty(COUNT, dtype=np.float32)
         self.first = None
+        self.rate = self.step = None
         self.count = 0
         self.done = Event()
         self.error = ""
@@ -46,15 +47,25 @@ class Window:
         try:
             if topic != self.topic or block["field_id"] != js.Field.VOLTAGE:
                 raise ValueError("来源或信号类型与电压通道不符")
-            rate, step = block["sample_rate"], block["decimate_factor"]
-            if rate != RATE or step != 1:
-                raise ValueError(f"需要 1 MHz 原始数据，收到 {rate} Hz，抽取倍数 {step}")
-            start, data = int(block["sample_id"]), block["data"]
+            fields = (block["sample_rate"], block["decimate_factor"], block["sample_id"])
+            if any(isinstance(v, bool) or not isinstance(v, (int, np.integer)) for v in fields):
+                raise ValueError("采样时基、抽取倍数和编号必须为整数")
+            rate, step, start = map(int, fields)
+            if step < 1 or rate != RATE * step or start < 0:
+                raise ValueError(f"需要有效采样率 1 MHz，收到 {rate} Hz，抽取倍数 {step}，编号 {start}")
+            data = block["data"]
             if data.ndim != 1 or data.dtype != np.float32 or not data.size:
                 raise ValueError("电压数据格式异常")
             if self.first is None:
                 self.first = start
-            gap = start - (self.first + self.count)
+                self.rate, self.step = rate, step
+            elif (rate, step) != (self.rate, self.step):
+                raise ValueError("采样窗口内时基或抽取倍数变化")
+            # Driver IDs count source ticks, not emitted voltage samples.
+            ticks = start - (self.first + self.count * self.step)
+            if ticks % self.step:
+                raise ValueError(f"采样编号未对齐，相差 {ticks} 个时钟计数")
+            gap = ticks // self.step
             if gap > 0:
                 raise ValueError(f"采样中断，缺少 {gap} 点")
             if gap < 0:
@@ -123,8 +134,8 @@ def self_test():
     values = np.full(COUNT, 3.0, dtype=np.float32)
     values[32_000::50_000] = 2.95
     for i in range(0, COUNT, 8192):
-        w.receive(w.topic, dict(field_id=2, sample_rate=RATE, decimate_factor=1,
-                                sample_id=i, data=values[i:i+8192]))
+        w.receive(w.topic, dict(field_id=2, sample_rate=16 * RATE, decimate_factor=16,
+                                sample_id=123 + 16 * i, data=values[i:i+8192]))
     w.validate()
     return [w]
 
@@ -143,6 +154,8 @@ def save_result(folder, started, windows, simulated, error):
         lines.extend(["", "本次采集失败", error])
     for w in windows:
         lines.extend(["", f"序列号  {w.serial}    已收到  {w.count:,} 点"])
+        if w.step is not None:
+            lines.append(f"采样时基  {w.rate} Hz    编号步长  {w.step}    有效采样率  {w.rate // w.step} Hz")
         if not error:
             lines.extend([f"首点编号  {w.first}    窗口内缺样  0    采集完整",
                           f"平均  {w.data.mean(dtype=np.float64):.6f} V    "

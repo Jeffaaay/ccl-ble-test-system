@@ -2,7 +2,9 @@
 
 ## JS320 电压测试
 
-**[下载 JS320 测试包 · Windows 64 位](https://github.com/Jeffaaay/ccl-ble-test-system/releases/download/js320-v0.1.0/CCL-JS320-USB-Windows-x64.zip)**　[v0.1.0 发布说明](https://github.com/Jeffaaay/ccl-ble-test-system/releases/tag/js320-v0.1.0) · [操作说明与源码](tools/js320/)
+请重新下载 v0.1.1，解压到新文件夹。已修复有效采样率为 1 MHz、采样编号步长为 16 时误报 0 点的问题。
+
+**[下载 JS320 测试包 · Windows 64 位](https://github.com/Jeffaaay/ccl-ble-test-system/releases/download/js320-v0.1.1/CCL-JS320-USB-Windows-x64.zip)**　[v0.1.1 发布说明](https://github.com/Jeffaaay/ccl-ble-test-system/releases/tag/js320-v0.1.1) · [操作说明与源码](tools/js320/)
 
 现场直接下载上面的 ZIP，无需安装 Git 或 Python。只测 USB 采集时，不用接切换板、标签或 CMP180，也不用烧录。
 

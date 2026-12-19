@@ -116,6 +116,35 @@ class Acquisition(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, reason):
                 w.validate()
 
+    def test_two_timebases_variable_blocks_and_last_slice(self):
+        a, b = app.Window(A), app.Window(B)
+        for w, step in [(a, 16), (b, 1)]:
+            first = 2**54 + 123
+            for offset in range(0, app.COUNT, 7027):
+                w.receive(w.topic, block(np.uint64(first + step * offset), 7027,
+                                         volts=offset, sample_rate=step * app.RATE,
+                                         decimate_factor=np.int32(step)))
+            w.validate()
+            self.assertEqual((w.first, w.count, w.step), (first, app.COUNT, step))
+            self.assertEqual(w.data[-1], ((app.COUNT - 1) // 7027) * 7027)
+
+    def test_source_tick_errors(self):
+        for delta, reason in [(16, "缺少 1"), (-32, "回退 2"), (1, "未对齐"), (-1, "未对齐")]:
+            w = app.Window(A)
+            for start in (13, 13 + 8192 * 16 + delta):
+                w.receive(w.topic, block(start, sample_rate=16_000_000, decimate_factor=16))
+            with self.assertRaisesRegex(ValueError, reason):
+                w.validate()
+
+    def test_changed_or_invalid_timebase(self):
+        for rate, step in [(16_000_000, 16), (0, 0), (-app.RATE, -1), (app.RATE, True),
+                           (app.RATE, 1.0), (16_000_001, 16), (16_000_000, 8)]:
+            w = app.Window(A)
+            w.receive(w.topic, block())
+            w.receive(w.topic, block(8292, sample_rate=rate, decimate_factor=step))
+            with self.assertRaises(ValueError):
+                w.validate()
+
     def test_metadata_and_invalid_samples(self):
         for item in [block(field_id=1), block(sample_rate=500_000), block(decimate_factor=2),
                      block(count=0), block(count=app.COUNT, volts=np.nan),
@@ -159,6 +188,7 @@ class Acquisition(unittest.TestCase):
             path, = Path(temp).glob("*SIMULATED*.zip")
             with ZipFile(path) as z:
                 self.assertIn("模拟", z.read("summary.txt").decode("utf-8-sig"))
+                self.assertIn("编号步长  16", z.read("summary.txt").decode("utf-8-sig"))
                 self.assertIn("模拟数据", z.read("SIMULATED-DEMO.svg").decode())
 
 

@@ -1,6 +1,6 @@
 # 一号机 JS320 独立电压采集
 
-**[下载 Windows 64 位测试包](https://github.com/Jeffaaay/ccl-ble-test-system/releases/download/js320-v0.1.0/CCL-JS320-USB-Windows-x64.zip)** · [发布记录](https://github.com/Jeffaaay/ccl-ble-test-system/releases/tag/js320-v0.1.0)
+**[下载 Windows 64 位测试包](https://github.com/Jeffaaay/ccl-ble-test-system/releases/download/js320-v0.1.1/CCL-JS320-USB-Windows-x64.zip)** · [发布记录](https://github.com/Jeffaaay/ccl-ble-test-system/releases/tag/js320-v0.1.1)
 
 全部解压后双击 `Test-JS320.exe`。把 `Results` 里最新的 ZIP 私发给软件同事，里面有仪器序列号和原始波形，请勿上传到公开仓库。
 
