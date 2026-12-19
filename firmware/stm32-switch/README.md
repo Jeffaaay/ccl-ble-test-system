@@ -1,21 +1,24 @@
-# STM32F103C8T6 · A01 四使能固件
+# STM32F103C8T6 · 2EN 双使能固件 v0.1.1
+
+仅用于 PA3、PA8 分别控制一对模拟开关的切换板。烧录前请根据实板网表或完全断电后的通断测量核对下表，确认 PA4、PB5 已断开原使能线。引脚不符或版本不明时请停止。芯片型号、图纸文件名和网口应答都无法证明实际走线。
 
 ## 构建
 
 使用 Python 3.10+ 和 Arm GNU Toolchain（本机验证版本 14.2.Rel1）。在此目录运行 `python -B build.py`。首次下载 FreeRTOS-Kernel V11.2.0、STM32F1 HAL v1.1.10、CMSIS Device F1 v4.3.5 和 CMSIS 5.9.0。每次构建核对四个 ZIP 的 SHA256，已缓存可离线使用。输出目录为 `build/`，内有 HEX、BIN、ELF、校验值、链接映射和依赖许可证。
 
-在仓库根目录运行 `python tools/package.py` 可从已编译固件打包 Windows 调试包。只给现场提供校验过的发布包。图纸版本未知时不要烧录。
+核对 `build/CCL-Switch-2EN-PA3-PA8-v0.1.1.hex` 后，在仓库根目录运行 `python -B tools/package.py` 制作 Windows 调试包。只给现场提供校验过的发布包。
 
-## A01 硬件对应
+## 2EN 硬件对应
 
 | 项目 | 接线 |
 |---|---|
-| A 组 | CH1–4 → P6，A0/A1 为 PA0/PA1，正负使能为 PA3/PA4 |
-| B 组 | CH5–8 → P8，A0/A1 为 PB0/PB1，正负使能为 PA8/PB5 |
+| A 组 | CH1–4 → P6，A0/A1 为 PA0/PA1，PA3 同时连接 U18、U19 的第 2 脚 |
+| B 组 | CH5–8 → P8，A0/A1 为 PB0/PB1，PA8 同时连接 U20、U21 的第 2 脚 |
+| 停用脚 | PA4 和 PB5 保持无上下拉输入。不要把两个 MCU 输出脚短接 |
 | W5500 | SPI2，PB13/14/15，片选 PB9，复位 PB6，INTn PB7。PB12 留给屏幕 |
 | 调试 | CN2 的 SWDIO、SWCLK、地与参考电压。保留 SWD |
 
-A2 由硬件接地。两组地址均从 0 到 3。两根 B 组使能跨端口写入，需上示波器检查正负通断时差。上电默认关闭依靠实板已有的使能下拉及软件尽早关断，务必检查实装。采用 HSI/2 × 12 得到标称 48 MHz，APB1 为 24 MHz、TIM2 为 48 MHz，SPI2 为 6 MHz。没有依赖未标频率的外部晶振。首版没有启用 OLED、UART 或远程升级。
+A2 由硬件接地。两组地址均从 0 到 3。固件用一次 GPIOA BSRR 写入同时控制两组使能。上电默认关闭依靠实板已有的使能下拉及软件尽早关断。先用示波器确认上电、换地址和关断后 PA3、PA8 均保持低电平，再检查各组的选通和隔离。采用 HSI/2 × 12 得到标称 48 MHz，APB1 为 24 MHz、TIM2 为 48 MHz，SPI2 为 6 MHz。未启用 OLED、UART 或远程升级。
 
 ## 程序与失效处理
 
@@ -32,14 +35,14 @@ ASCII，每条结尾 LF，输入也接受 CRLF。一次一问一答，不批量�
 
 | 请求 | 正常应答 |
 |---|---|
-| HELLO | HELLO A01 0.1.0 |
+| HELLO | HELLO 2EN 0.1.1 |
 | STATUS | STATUS IDLE 0 0 0 |
 | SELECT 1 1 5 | READY 1 1 5 |
 | STATUS | STATUS READY 1 1 5 |
 | OFF | OFF |
 | SELECT 2 0 6 | READY 2 0 6 |
 | OFF | OFF |
-| VERSION | VERSION A01 0.1.0 |
+| VERSION | VERSION 2EN 0.1.1 |
 | RESET_FAULT | RESET_FAULT |
 
 新连接先全关，3 秒内握手。每个连接从序号 1 连续递增。第二、三个数字是 A、B 槽位，0 代表本组关，双 0 用 OFF。正常测试必须先 OFF 再选下一组。可在等待 READY 时发 OFF 取消，遇到回包次序不确定就舍弃本轮并断开。已提交给网口的消息仍可能迟到。OFF 不清故障，RESET_FAULT 先关断再清故障，需显式发新请求才能选通。每次出错先确认全关，再新建连接。未完成的半行或待回包超过约 200 ms 将终止会话。

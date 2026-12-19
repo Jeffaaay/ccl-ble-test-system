@@ -1,4 +1,4 @@
-"""Manual test of the A01 0.1.0 switch command channel. No JS320 acquisition."""
+"""Manual test of the two-enable switch command channel. No JS320 acquisition."""
 
 import argparse
 from ipaddress import IPv4Address
@@ -9,7 +9,8 @@ import sys
 import time
 
 
-BOARD = "HELLO A01 0.1.0"
+BOARD_VERSION = "2EN 0.1.1"
+BOARD = "HELLO " + BOARD_VERSION
 PAIRS = ((1, 5), (2, 6), (3, 7), (4, 8))
 REPLY_SECONDS = 0.5
 HOLD_SECONDS = 0.25
@@ -18,7 +19,7 @@ MAX_LINE = 128
 
 def arguments(argv):
     parser = argparse.ArgumentParser(
-        description="A01 手动选路测试。默认只握手和查状态。不会采集电压。",
+        description=f"{BOARD_VERSION} 手动选路测试。默认只握手和查状态。不会采集电压。",
         allow_abbrev=False,
     )
     parser.add_argument("--host", type=IPv4Address, default="192.168.8.180", help="板卡 IPv4 地址")

@@ -6,7 +6,7 @@ from unicorn import Uc, UC_ARCH_ARM, UC_MODE_THUMB, UC_MODE_MCLASS, UC_HOOK_MEM_
 from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_SP, UC_ARM_REG_PC, UC_ARM_REG_R0
 
 build = Path(__file__).resolve().parents[1] / "build"
-base = build / "CCL-Switch-A01-v0.1.0.elf"
+base = build / "CCL-Switch-2EN-PA3-PA8-v0.1.1.elf"
 arm = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
 for addr, length in ((0x8000000,65536),(0x20000000,20480),(0x40000000,0x30000),(0xe000e000,0x2000)):
     arm.mem_map(addr, length)
@@ -21,6 +21,8 @@ A, B = 0x40010800, 0x40010c00
 TIM, RCC = 0x40000000, 0x40021000
 output = {A:0,B:0}
 writes = []
+enable_mask = (1 << 3) | (1 << 8)
+retired = {A:4, B:5}
 
 
 def write(addr, value):
@@ -39,16 +41,32 @@ def clock(uc, mode, addr, size, value, ctx):
 
 
 def track(uc, mode, addr, size, value, ctx):
-    port = addr-0x10
-    if port in output:
-        if (value | value>>16) & 3:
-            assert not (output[A]&0x118 or output[B]&32), "address changed while enabled"
-        output[port] = (output[port] | (value&65535)) & ~(value>>16)
-        writes.append((port,value))
+    port = A if addr < B else B
+    offset = addr - port
+    pin = retired[port]
+    if offset <= pin//2 < offset+size:  # CRL, including subword writes
+        config = (value >> (4*pin - 8*offset)) & 15
+        old = (read(port) >> (4*pin)) & 15
+        assert config == 4 or config == old == 0, "retired pin must stay floating"
+    assert offset != 0x0c, "ODR write touches a retired pin"
+    if 0x10 <= offset < 0x14:  # BSRR, including high-half reset writes
+        value <<= (offset-0x10)*8
+    elif 0x14 <= offset < 0x18:  # BRR
+        value <<= 16 + (offset-0x14)*8
+    else:
+        return
+    touched = (value | value>>16) & 0xffff
+    assert not touched & (1 << pin), "set/reset of retired PA4 or PB5"
+    if port == A and touched & enable_mask:
+        assert offset == 0x10 and size == 4, "expected a single GPIOA BSRR word"
+    if touched & 3:
+        off()
+    output[port] = (output[port] | (value&65535)) & ~(value>>16)
+    writes.append((port,value))
 
 
 arm.hook_add(UC_HOOK_MEM_READ, clock, begin=RCC, end=RCC+4)
-arm.hook_add(UC_HOOK_MEM_WRITE, track, begin=A, end=B+0x14)
+arm.hook_add(UC_HOOK_MEM_WRITE, track, begin=A, end=B+0x17)
 sp, done = 0x20004f00, 0x800f000
 
 
@@ -63,22 +81,38 @@ def run(name, *args):
 
 
 def off():
-    assert not (output[A]&0x118 or output[B]&32)
+    assert not output[A] & enable_mask, "expected both banks off"
+
+
+def selected(a, b):
+    assert output[A] & enable_mask == ((8 if a else 0) | (0x100 if b else 0))
+
+
+def paired_write(start, enabled=0):
+    events = writes[start:]
+    expected = enabled if enabled else enable_mask << 16
+    assert events == [(A, expected)], ("expected one GPIOA write", expected, events)
 
 
 run("board_init")
 off()
 assert read(TIM+0x28)==4799 and read(TIM+0x2c)==9999
-assert (read(A)&0xf00ff)==0x30033 and (read(A)>>12)&15==3
-assert (read(A+4)&15)==3 and (read(B)&0xf000ff)==0x300033
+assert (read(A)&0xf0ff)==0x3033 and (read(A+4)&15)==3 and (read(B)&0xff)==0x33
+for port, pin in retired.items():
+    assert (read(port) >> (4*pin)) & 15 == 4
+assert [(p,v) for p,v in writes if p == A and (v | v>>16)&enable_mask] == [(A,enable_mask<<16)]
 assert read(0x4001000c)>>12 & 15 == 1  # EXTI7 routes to port B
 state, reply = 0x20004000, 0x20004100
 
 
 def advance(op=0, seq=0, a=0, b=0):
+    start = len(writes)
     write(sp, a | (b<<8))
     run("advance", reply, state, op, seq)
-    return arm.mem_read(reply,1)[0]
+    status = arm.mem_read(reply,1)[0]
+    if op or status == 3:
+        paired_write(start)
+    return status
 
 
 assert advance(3)==0
@@ -92,12 +126,18 @@ for a in range(5):
         off()
         for tick in (10,11,21,22,222,223):
             write(TIM+0x24,tick)
+            start = len(writes)
             assert advance()==(2 if tick==223 else 1)
+            if tick == 22:
+                paired_write(start, (8 if a else 0) | (0x100 if b else 0))
+            elif tick == 11:
+                assert all(v & ~0x00030003 == 0 for _,v in writes[start:]), "address bits only"
+            else:
+                assert len(writes) == start, "unexpected output during wait"
             if tick<22:
                 off()
             else:
-                assert output[A]&0x118 == ((0x18 if a else 0)|(0x100 if b else 0))
-                assert output[B]&32 == (32 if b else 0)
+                selected(a, b)
             if tick>=11:
                 assert output[A]&3 == (max(0,a-1))
                 assert output[B]&3 == (max(0,b-5))
@@ -121,11 +161,15 @@ assert advance(1,seq+1,1,5)==1
 for t in (11,22,223):
     write(TIM+0x24,t)
     advance()
-assert output[A]&0x118 and output[B]&32
+selected(1, 5)
 write(TIM+0x10,1)
+start = len(writes)
 run("TIM2_IRQHandler")
+paired_write(start)
 off()
+start = len(writes)
 assert run("board_enable",1,5)==0
+paired_write(start)
 off()
 assert advance()==3 and advance(3)==3
 assert advance(4)==0
@@ -136,4 +180,5 @@ write(TIM+0x24,22)
 write(TIM+0x10,1)
 assert advance()==3
 off()
-print("ARM image: GPIO setup, 24 routes, timing, four OFF phases, timeout ISR and pending fault OK")
+print("ARM image 2EN PA3/PA8",
+      "GPIO setup, 24 routes, timing, four OFF phases, timeout ISR and pending fault OK")

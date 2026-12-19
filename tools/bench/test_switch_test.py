@@ -12,7 +12,7 @@ else:
     import switch_test as tool
 
 
-HELLO = b"HELLO A01 0.1.0\n"
+HELLO = b"HELLO 2EN 0.1.1\n"
 IDLE = b"STATUS IDLE 0 0 0\n"
 OFF = b"OFF\n"
 QUERY = [b"HELLO\n", b"STATUS\n"]
@@ -92,6 +92,10 @@ class BenchTests(unittest.TestCase):
         self.check_session(["--four-rounds"], replies, sent)
         self.assertEqual(self.sleep.call_args_list, [call(0.25)] * 4)
 
+    def test_legacy_wiring_never_receives_select(self):
+        self.check_session(["--four-rounds"], [b"HELLO A01 0.1.0\n"], [b"HELLO\n", OFF], 1)
+        self.sleep.assert_not_called()
+
     def test_do_not_arm_wrong_board_or_active_session(self):
         self.check_session(["--four-rounds"], [b"HELLO A02 0.1.0\n"], [b"HELLO\n", OFF], 1)
         for status in (b"FAULT 1 0 0", b"BUSY 1 1 5", b"READY 2 0 6",
@@ -117,7 +121,7 @@ class BenchTests(unittest.TestCase):
 
     def test_fragmented_response_cannot_extend_request_deadline(self):
         self.patched(tool.time, "monotonic", side_effect=[0, 0.1, 0.4, 0.55])
-        self.check_session(["--four-rounds"], [b"HELLO", b" A01 0.1.0\n"],
+        self.check_session(["--four-rounds"], [HELLO[:5], HELLO[5:]],
                            [b"HELLO\n", OFF], 1)
 
     def test_stale_buffer_before_select_stops_the_session(self):

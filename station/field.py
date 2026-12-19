@@ -10,7 +10,7 @@ from ccl.cmp180_analysis import parse_power, parse_payload, parse_modulation, ju
 from ccl.meters import parse_scan, judge_power
 from tools.js320 import js320_test
 
-VERSION = "0.2.1"
+VERSION = "0.2.2"
 BANNER = f"CCL 三机现场联调 {VERSION}    只采集和记录，不发送 PLC 指令"
 HELP = """CCL-Field.exe [--self-test | js | m1 | cmp | hp | cmw] [参数]
 不带参数启动中文菜单。子命令后面加 --help 查看用法。
@@ -64,7 +64,7 @@ def menu():
     print(BANNER)
     print("""  0   离线自检
   1   JS320 直连 USB，采集 200 ms
-  2   切换板通信检查，连接时全关，核对身份和状态
+  2   2EN 切换板通信检查，连接时全关，核对身份和状态
   3   切换板 + JS320，按槽位测电压
   4   CMP180 单口测试，会复位仪器，使用 默认限值
   5   一号机联测，会复位 CMP180，逐片切换

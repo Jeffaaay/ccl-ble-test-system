@@ -1,4 +1,4 @@
-CCL-Field 0.2.1    命令行与联测记录
+CCL-Field 0.2.2    命令行与联测记录
 
 在解压目录进入 PowerShell，可执行 .\CCL-Field.exe --help 和 .\CCL-Field.exe 各子命令 --help。
 --self-test 只使用模拟数据。菜单入口按程序所在目录读写。命令行默认相对于当前工作目录读写。
@@ -9,7 +9,7 @@ CCL-Field 0.2.1    命令行与联测记录
 .\CCL-Field.exe m1 voltage --config settings.json --cycle 2 --slots 1 5 --confirm-wiring
 .\CCL-Field.exe m1 combined --config settings.json --cycle 3 --slots 1 --confirm-wiring --confirm-rf-reset
 
-切换板使用 TCP 5500。连接即全关，验证 HELLO 与空闲状态。当前支持 2EN 0.1.1 和 A01 0.1.0。
+切换板使用 TCP 5500。连接即全关。仅接受 HELLO 2EN 0.1.1，随后核对 STATUS IDLE 0 0 0。
 A 接 1–4，B 接 5–8，传入各自的 JS320 序列号。选通会核对批内序号及两组槽号。每轮要求关断应答和 IDLE。
 板上报 READY 并不证明模拟开关已实际导通。先用两个可区分的信号做直连和换位验证。
 预先开电压流，丢弃 READY 之前的旧数据块。按时基与抽取步长计算有效采样率。仅接受连续的 1 MHz 窗口。

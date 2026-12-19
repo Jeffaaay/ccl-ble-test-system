@@ -4,9 +4,8 @@
 #include "task.h"
 
 #define P(n) (1UL << (n))
-#define EN_A (P(3) | P(4))
-#define EN_BP P(8)
-#define EN_BN P(5)
+#define EN_A P(3)
+#define EN_B P(8)
 #define NET_RESET P(6)
 #define NET_IRQ P(7)
 #define NET_CS P(9)
@@ -15,8 +14,7 @@ static volatile bool tripped;
 
 static inline void inhibit(void)
 {
-    GPIOA->BSRR = (EN_A | EN_BP) << 16;
-    GPIOB->BSRR = EN_BN << 16;
+    GPIOA->BSRR = (EN_A | EN_B) << 16;
     __DSB();
 }
 
@@ -61,8 +59,10 @@ void board_init(void)
     RCC->APB2ENR |= RCC_APB2ENR_IOPAEN | RCC_APB2ENR_IOPBEN | RCC_APB2ENR_AFIOEN;
     (void)RCC->APB2ENR;
     inhibit();
-    pin(GPIOA, EN_A | EN_BP | P(0) | P(1), GPIO_MODE_OUTPUT_PP, GPIO_NOPULL);
-    pin(GPIOB, EN_BN | P(0) | P(1), GPIO_MODE_OUTPUT_PP, GPIO_NOPULL);
+    pin(GPIOA, P(4), GPIO_MODE_INPUT, GPIO_NOPULL);
+    pin(GPIOB, P(5), GPIO_MODE_INPUT, GPIO_NOPULL);
+    pin(GPIOA, EN_A | EN_B | P(0) | P(1), GPIO_MODE_OUTPUT_PP, GPIO_NOPULL);
+    pin(GPIOB, P(0) | P(1), GPIO_MODE_OUTPUT_PP, GPIO_NOPULL);
     GPIOB->BSRR = NET_CS | P(12) | (NET_RESET << 16);
     pin(GPIOB, NET_CS | NET_RESET | P(12), GPIO_MODE_OUTPUT_PP, GPIO_NOPULL);
     clock48();
@@ -162,8 +162,7 @@ bool board_enable(uint8_t a, uint8_t b)
     __disable_irq();
     bool ok = can_start();
     if (ok) {
-        GPIOA->BSRR = (a ? EN_A : 0U) | (b ? EN_BP : 0U);
-        GPIOB->BSRR = b ? EN_BN : 0U;
+        GPIOA->BSRR = (a ? EN_A : 0U) | (b ? EN_B : 0U);
         __DSB();
         ok = can_start();
     }

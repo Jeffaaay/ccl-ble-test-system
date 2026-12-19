@@ -50,7 +50,8 @@ static void start(void)
     session_open(&session);
     assert(!enabled);
     expect("HE","");
-    expect("LLO\r\n","HELLO A01 0.1.0\n");
+    expect("LLO\r\n","HELLO 2EN 0.1.1\n");
+    expect("VERSION\n","VERSION 2EN 0.1.1\n");
 }
 
 static void select_one(void)

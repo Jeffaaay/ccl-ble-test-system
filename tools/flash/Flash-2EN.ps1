@@ -3,10 +3,20 @@ param([switch]$CheckOnly)
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-$filename = 'CCL-Switch-A01-v0.1.0.hex'
+$filename = 'CCL-Switch-2EN-PA3-PA8-v0.1.1.hex'
 $image = Join-Path $PSScriptRoot $filename
 
-function Test-A01Image {
+function Get-ImageHash {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        $bytes = $sha.ComputeHash([IO.File]::ReadAllBytes($image))
+        return [BitConverter]::ToString($bytes).Replace('-', '')
+    } finally {
+        $sha.Dispose()
+    }
+}
+
+function Test-TwoEnableImage {
     foreach ($file in @($image, "$image.sha256")) {
         if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
             throw "缺少 $file 。请完整解压发布包。"
@@ -16,15 +26,17 @@ function Test-A01Image {
     $pattern = '^([0-9a-fA-F]{64})(?:[ \t]+\*?' + [regex]::Escape($filename) + ')?$'
     if ($line -cnotmatch $pattern) { throw '校验文件格式错误或固件名不匹配。' }
     $expected = $Matches[1]
-    if ((Get-FileHash -Algorithm SHA256 -LiteralPath $image).Hash -ne $expected) {
+    if ((Get-ImageHash) -ne $expected) {
         throw '固件 SHA256 不匹配。请重新获取完整发布包。'
     }
 
+    $flash = [byte[]]::new(65536)
+    $written = [bool[]]::new($flash.Length)
     $inFlash = $false
     $hasStart = $false
     $finished = $false
     foreach ($row in (Get-Content -LiteralPath $image -Encoding ASCII)) {
-        if ($finished -or $row -notmatch '^:([0-9A-F]{2})([0-9A-F]{4})([0-9A-F]{2})([0-9A-F]*)[0-9A-F]{2}$') {
+        if ($finished -or $row.Length -gt 521 -or $row -notmatch '^:([0-9A-F]{2})([0-9A-F]{4})([0-9A-F]{2})([0-9A-F]*)[0-9A-F]{2}$') {
             throw 'Intel HEX 格式不正确。'
         }
         $count = [Convert]::ToInt32($Matches[1], 16)
@@ -32,16 +44,29 @@ function Test-A01Image {
         $kind = $Matches[3]
         $payload = $Matches[4]
         if ($payload.Length -ne 2 * $count) { throw 'HEX 记录长度不符。' }
+        $sum = $count + ($offset -shr 8) + ($offset -band 255) + [Convert]::ToByte($kind, 16)
+        $sum += [Convert]::ToByte($row.Substring($row.Length - 2), 16)
+        $bytes = [byte[]]::new($count)
+        for ($i = 0; $i -lt $count; $i++) {
+            $bytes[$i] = [Convert]::ToByte($payload.Substring(2 * $i, 2), 16)
+            $sum += $bytes[$i]
+        }
+        if (($sum -band 255) -ne 0) { throw 'HEX 记录校验和错误。' }
         switch ($kind) {
             '04' {
-                if ($offset -ne 0 -or $payload -ne '0800') { throw '固件超出 A01 主 Flash 范围。' }
+                if ($offset -ne 0 -or $payload -ne '0800') { throw '固件超出 2EN 主 Flash 范围。' }
                 $inFlash = $true
             }
             '00' {
-                if (-not $inFlash -or $offset + $count -gt 65536) { throw '写入地址超出 A01 主 Flash 范围。' }
+                if (-not $inFlash -or $offset + $count -gt 65536) { throw '写入地址超出 2EN 主 Flash 范围。' }
+                for ($i = 0; $i -lt $count; $i++) {
+                    if ($written[$offset + $i]) { throw 'HEX 数据地址重叠。' }
+                    $written[$offset + $i] = $true
+                    $flash[$offset + $i] = $bytes[$i]
+                }
                 if ($offset -eq 0) {
                     if ($payload -notmatch '^00500020[0-9A-F][13579BDF][0-9A-F]{2}0008') {
-                        throw '固件初始栈或复位向量与 A01 构建不符。'
+                        throw '固件初始栈或复位向量与 2EN 构建不符。'
                     }
                     $hasStart = $true
                 }
@@ -57,7 +82,15 @@ function Test-A01Image {
         }
     }
     if (-not ($hasStart -and $finished)) { throw '缺少启动向量或 HEX 结束记录。' }
+    $text = [Text.Encoding]::ASCII.GetString($flash)
+    $hello = [regex]::Matches($text, 'HELLO ')
+    $version = [regex]::Matches($text, 'VERSION ')
+    if ($hello.Count -ne 1 -or $text -cnotmatch 'HELLO 2EN 0\.1\.1\n\x00' -or
+        $version.Count -ne 1 -or $text -cnotmatch 'VERSION 2EN 0\.1\.1\n\x00' -or $text -cmatch 'A01 [0-9]+\.') {
+        throw '固件身份缺失、错误或混合。仅允许 HELLO 2EN 0.1.1。请重新获取双使能发布包。'
+    }
     Write-Host "固件校验通过   $filename"
+    Write-Host '固件身份       HELLO 2EN 0.1.1'
     Write-Host "SHA256         $expected"
     return $expected
 }
@@ -69,7 +102,7 @@ function Find-CubeProgrammer {
     }
     if (-not ([IO.Path]::IsPathRooted($path)) -or [IO.Path]::GetFileName($path) -ne 'STM32_Programmer_CLI.exe' -or
         -not (Test-Path -LiteralPath $path -PathType Leaf)) {
-        throw '找不到 STM32_Programmer_CLI.exe。请按 README.md 检查 STM32CubeProgrammer 安装路径。'
+        throw '找不到 STM32_Programmer_CLI.exe。请检查 STM32CubeProgrammer 安装路径或设置 CCL_CUBEPROGRAMMER_CLI 为该程序的完整路径。'
     }
     return $path
 }
@@ -98,7 +131,7 @@ function Get-SingleProbe {
 }
 
 try {
-    $hash = Test-A01Image
+    $hash = Test-TwoEnableImage
     if ($CheckOnly) {
         Write-Host '仅离线检查文件，未启动烧录器。'
         exit 0
@@ -107,10 +140,10 @@ try {
     Write-Host "工具           $cli"
     $sn = Get-SingleProbe
     Write-Host "ST-LINK        $sn"
-    Write-Host '仅用于 A01，STM32F103C8T6，PA3 / PA4 / PA8 / PB5 四根独立 EN。' -ForegroundColor Yellow
-    Write-Host '若已合并 EN、板型不明或需保留原程序，请立即退出。断开标签和仪表，停机后再操作。'
-    $answer = Read-Host '确认板型、接线和覆盖原程序，输入 A01-4EN 并回车，其他输入取消'
-    if ($answer -cne 'A01-4EN') { throw '已取消，未写入。' }
+    Write-Host '仅限 STM32F103C8T6，PA3 → U18/U19 的 2 脚，PA8 → U20/U21 的 2 脚，PA4/PB5 已与这两组 EN 断开。' -ForegroundColor Yellow
+    Write-Host '四根独立 EN 的旧板严禁使用。未核实上述接线时严禁烧录。请停机并断开标签、负载和仪表。'
+    $answer = Read-Host '确认板型、接线和覆盖原程序，输入 2EN-PA3-PA8 并回车，其他输入取消'
+    if ($answer -cne '2EN-PA3-PA8') { throw '已取消，未写入。' }
 
     if ((Get-SingleProbe) -ne $sn) { throw 'ST-LINK 已更换，未写入。' }
     $connect = @('-c', 'port=SWD', "sn=$sn")
@@ -124,7 +157,7 @@ try {
     Write-Host '芯片检查通过。正在写入、校验、复位。请勿断电或拔线。'
     $lock = [IO.File]::Open($image, 'Open', 'Read', 'Read')
     try {
-        if ((Get-FileHash -LiteralPath $image -Algorithm SHA256).Hash -ne $hash) {
+        if ((Get-ImageHash) -ne $hash) {
             throw '确认后固件有变化，未写入。'
         }
         Set-Location -LiteralPath $PSScriptRoot
@@ -136,7 +169,7 @@ try {
     if ($result -notmatch '(?im)^\s*(?:Download|Data)\s+verified successfully[.!]?\s*$') {
         throw '未识别到写入校验成功信息。板上内容待复核，请勿接入设备。'
     }
-    Write-Host '成功  A01 固件已通过写入校验。请按说明做空载测试。' -ForegroundColor Green
+    Write-Host '成功  2EN 0.1.1 固件已通过写入校验。请按说明做空载测试。' -ForegroundColor Green
     exit 0
 } catch {
     Write-Host ("停止  " + $_.Exception.Message) -ForegroundColor Red

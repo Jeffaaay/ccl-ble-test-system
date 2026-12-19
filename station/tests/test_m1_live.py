@@ -169,6 +169,14 @@ class TestLive(TestCase):
         self.assertEqual((code,self.log), (1,["HELLO"]))
         self.assertTrue(report["errors"])
 
+    def test_retired_profile_is_rejected_before_any_connection(self):
+        cfg = dict(self.bench.cfg, board="A01 0.1.0")
+        for mode, slots in (("probe", []), ("voltage", [3]), ("combined", [3])):
+            with self.subTest(mode=mode), patch.object(m.socket, "create_connection") as net:
+                with self.assertRaisesRegex(ValueError, "2EN"):
+                    m.execute(cfg, mode, slots, 9, self.out)
+                net.assert_not_called()
+
     def test_no_selected_rf(self):
         self.assertEqual(m.evaluate(None, {})[0],"HOLD")
         self.assertEqual(m.evaluate(dict(tag_id="000000000000",status="OK"), {})[0],"HOLD")

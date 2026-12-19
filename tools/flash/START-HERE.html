@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>A01 首次联调 | 接线、烧录、试切换</title>
+<title>2EN 首次联调 | 接线、烧录、试切换</title>
 <style>
 *{box-sizing:border-box}html{background:#eff3f6;color:#162e44;font:16px/1.65 "Microsoft YaHei UI","PingFang SC",sans-serif}
 body{max-width:960px;margin:22px auto;padding:0 12px}article{background:white;padding:32px 44px;margin-bottom:18px;border:1px solid #dbe3e8;border-radius:10px}
@@ -21,34 +21,34 @@ th{background:#edf3f5}td:first-child{font-weight:700;white-space:nowrap}footer{m
 </style></head>
 <body>
 <article>
-<header><b>CCL　/　一号机　·　A01</b><span>v0.1.0　　01 / 02</span></header>
-<h1>第一次只接切换板</h1>
-<p>用一台 Windows 电脑、一块 A01、一个 ST-LINK、限流直流电源和一根网线。先让电脑和板子对上话，再看八路开关动作。样板尚未完成实机验证。</p>
+<header><b>CCL　/　一号机　·　2EN</b><span>v0.1.1　　01 / 02</span></header>
+<h1>两根使能线 · 先核对再烧录</h1>
+<p>仅在供电与接口也和原图一致时使用。准备一台 Windows 电脑、一块已核对的两线板、一个 ST-LINK、限流直流电源和一根网线。先让电脑和板子对上话，再看八路开关动作。样板尚未完成实机验证。</p>
 <aside><b>先断电。</b> 摘掉产品、电池、夹具和测量仪器。CN3、P6、P8 保持空着。所有脚号按实板的 1 脚标志核对，不能按图的左右位置猜。</aside>
-<h2><i>01</i>先认板，四根 EN 都要核对</h2>
-<p>STM32F103C8T6 控制两组开关，每组有两颗芯片，一颗切正线，一颗切负线。EN 就是让开关接通的控制信号。请硬件同事按实板对应的网表核对下表，或拔掉全部电源和线缆后测通断。</p>
-<table><thead><tr><th>组别</th><th>正线开关</th><th>负线开关</th></tr></thead>
-<tbody><tr><td>A 组 · 1–4 路</td><td>PA3（U3 第 13 脚）→ U18 第 2 脚</td><td>PA4（第 14 脚）→ U19 第 2 脚</td></tr>
-<tr><td>B 组 · 5–8 路</td><td>PA8（U3 第 29 脚）→ U20 第 2 脚</td><td>PB5（第 41 脚）→ U21 第 2 脚</td></tr></tbody></table>
-<p><b>本版用四根线，由程序成对开关。</b> 如果同组两颗芯片的 EN 只接一个 MCU 引脚，就是“共用 EN”。已合并、走线不符或看不清时先停下。不要把两个 MCU 输出脚并接，也不要短接正负极。</p>
+<h2><i>01</i>仅适用于 PA3 和 PA8 分别控制一对开关的板</h2>
+<p>请硬件人员看最终 PCB 网表，或断开电源、烧录器和其他线缆后测通断。逐条核实以下两组。芯片型号和文件名都不能证明板上怎么走线。</p>
+<table><thead><tr><th>组别</th><th>STM32F103C8T6</th><th>同一根线接到</th><th>旧连线</th></tr></thead>
+<tbody><tr><td>A · 1–4 路</td><td>PA3（U3 第 13 脚）</td><td>U18 和 U19 的第 2 脚</td><td>PA4 已断开此组 EN</td></tr>
+<tr><td>B · 5–8 路</td><td>PA8（U3 第 29 脚）</td><td>U20 和 U21 的第 2 脚</td><td>PB5 已断开此组 EN</td></tr></tbody></table>
+<p><b>同组只共用控制信号。</b> 两组分别有使能下拉。PA4、PB5 由固件保持高阻输入。若仍为四根独立 EN、保留的脚位不同或没有核实，停止烧录。不要短接 MCU 输出或测量正负极。</p>
 <h2><i>02</i>按接口接线</h2>
 <div class="map" aria-label="接线关系图，非实物方位">
 <b>限流直流电源</b><span>电源线</span><b>CN1　电源</b>
 <b>电脑 USB → ST-LINK</b><span>SWD 线</span><b>CN2　烧录口</b>
 <b>电脑独立网口</b><span>网线</span><b>J1　W5500 网口</b></div>
 <table><thead><tr><th>板上端子</th><th>接到哪里</th></tr></thead><tbody>
-<tr><td>CN1 · 1 / 2</td><td>1 接直流 <b>+12 V</b>，2 接电源负端 GND。按 A01 图示标称值，核实实板，严禁接 24 V。</td></tr>
+<tr><td>CN1 · 1 / 2</td><td>1 接直流 <b>+12 V</b>，2 接电源负端 GND。沿用原图，先核实实板电源和脚序，严禁接 24 V。</td></tr>
 <tr><td>CN2 · 1</td><td>板上 3.3 V → 探头 VTref / VAPP 参考输入。<b>不能接探头的 3.3 V 或 5 V 电源输出。</b></td></tr>
 <tr><td>CN2 · 2 / 3 / 4</td><td>2 接 SWDIO，3 接 SWCLK，4 接 GND。CN2 无 NRST。探头端按型号查信号名。</td></tr>
-<tr><td>J1</td><td>烧录后再接电脑独立网口，可经隔离的非供电交换机连接。</td></tr></tbody></table>
+<tr><td>J1</td><td>核对 J1 后接电脑独立网口，可经隔离的非供电交换机连接。</td></tr></tbody></table>
 <p>先只接 CN1。硬件人员确认极性后上电，测 CN2 第 1 脚对第 4 脚约 3.3 V。异常就断电排查。正常则断电，接好 CN2 和 ST-LINK，再给板供电。找不到参考输入时先核对探头说明书。</p>
-<h2><i>03</i>双击 Flash-A01.cmd</h2>
-<p>安装 <a href="https://www.st.com/en/development-tools/stm32cubeprog.html">STM32CubeProgrammer</a>、<a href="https://www.st.com/en/development-tools/stsw-link009.html">ST-LINK 驱动</a>和 <a href="https://www.python.org/downloads/windows/">Python 3.10+</a>。完整解压 Quickstart 包。只接一只探头，关闭其他烧录软件。写入会覆盖原程序，需要保留时先备份。</p>
-<p>双击后核对板型与探头，输入 <code>A01-4EN</code> 并回车。等显示绿色「成功」。若失败，保留窗口截图，参见同目录 README.md。不要强制解锁或全擦。</p>
+<h2><i>03</i>双击 Flash-2EN.cmd</h2>
+<p>安装 <a href="https://www.st.com/en/development-tools/stm32cubeprog.html">STM32CubeProgrammer</a>、<a href="https://www.st.com/en/development-tools/stsw-link009.html">ST-LINK 驱动</a>和 <a href="https://www.python.org/downloads/windows/">Python 3.10+</a>。解压到新文件夹，不混入旧版文件。只接一只探头，关闭其他烧录软件。写入会覆盖原程序，需要保留时先备份。</p>
+<p>双击后核对板型与探头，输入 <code>2EN-PA3-PA8</code> 并回车。等显示绿色「成功」。若失败，保留窗口截图，参见同目录 README.md。不要强制解锁或全擦。</p>
 <footer>本图表示连接关系，不代表连接器实际朝向。　<a href="https://www.st.com/resource/en/user_manual/dm00026748-st-link-v2-in-circuit-debugger-programmer-for-stm8-and-stm32-stmicroelectronics.pdf#page=12">ST-LINK/V2 引脚</a>　·　<a href="https://www.ti.com/lit/ds/symlink/tmux7308f.pdf#page=3">TMUX7308F 第 2 脚 EN</a></footer>
 </article>
 <article>
-<header><b>CCL　/　一号机　·　A01</b><span>v0.1.0　　02 / 02</span></header>
+<header><b>CCL　/　一号机　·　2EN</b><span>v0.1.1　　02 / 02</span></header>
 <h1>先看回复，再看开关动作</h1>
 <h2><i>04</i>接网线，设置电脑地址</h2>
 <p>烧录成功后断电，移除 ST-LINK，接 J1 网线，给板重新上电。硬件人员用逻辑分析仪或示波器看 U18–U21 第 2 脚对板上 GND 的电平，默认应全低。仅在独立测试网操作，协议没有登录验证。</p>
@@ -56,13 +56,13 @@ th{background:#edf3f5}td:first-child{font-weight:700;white-space:nowrap}footer{m
 <table><thead><tr><th>设备</th><th>IPv4 地址</th><th>子网掩码</th><th>其他</th></tr></thead><tbody>
 <tr><td>电脑测试网口</td><td>192.168.8.100</td><td>255.255.255.0</td><td>网关和 DNS 留空</td></tr>
 <tr><td>切换板 · 固定</td><td>192.168.8.180</td><td>255.255.255.0</td><td>TCP 5500，单客户端</td></tr></tbody></table>
-<h2><i>05</i>双击 bench\Test-A01.cmd，选 1</h2>
+<h2><i>05</i>双击 bench\Test-2EN.cmd，选 1</h2>
 <p>第一次只查状态。输入 <b>1</b> 并回车，正常回复应有以下两行。</p>
-<pre>HELLO A01 0.1.0
+<pre>HELLO 2EN 0.1.1
 STATUS IDLE 0 0 0</pre>
 <p>收到两行说明已经连通，固件报告两组均关闭。超时先检查 J1 链路灯、网卡地址和其他占用连接的软件。出现 FAULT 或发现空闲时有通路，先停下排查。</p>
 <h2><i>06</i>仍然空载，分别试 A 组、B 组和两组一起</h2>
-<p>每次重新打开 <code>bench\Test-A01.cmd</code> 选一项。每次看到 OFF、确认 EN 回到低电平，才做下一项。工具收到 READY 后约 250 ms 就发送 OFF，万用表可能来不及显示。</p>
+<p>每次重新打开 <code>bench\Test-2EN.cmd</code> 选一项。每次看到 OFF、确认 EN 回到低电平，才做下一项。工具收到 READY 后约 250 ms 就发送 OFF，万用表可能来不及显示。</p>
 <table><thead><tr><th>选项</th><th>动作</th><th>电脑应显示</th><th>应拉高的 EN</th></tr></thead><tbody>
 <tr><td>2</td><td>只选 1</td><td><code>READY 1 1 0 → OFF</code></td><td>仅 U18、U19</td></tr>
 <tr><td>3</td><td>只选 5</td><td><code>READY 1 0 5 → OFF</code></td><td>仅 U20、U21</td></tr>
@@ -75,7 +75,7 @@ STATUS IDLE 0 0 0</pre>
 <table><thead><tr><th>通道</th><th>CN3 输入脚号（正 / 负）</th><th>输出端子</th></tr></thead><tbody>
 <tr><td>1、2、3、4</td><td>1/2、3/4、5/6、7/8</td><td>P6 第 1 脚正，第 3 脚负</td></tr>
 <tr><td>5、6、7、8</td><td>9/10、11/12、13/14、15/16</td><td>P8 第 1 脚正，第 3 脚负</td></tr></tbody></table>
-<p>图上 P6、P8 中间的第 2 脚均留空。先单独验证第 1 路到 P6、第 5 路到 P8，再逐路查串路和关断。用合适的差分或隔离采集观察输出。未验证前不接产品。</p>
-<footer>测试结束后断电并恢复电脑网卡原设置。　<a href="https://github.com/Jeffaaay/ccl-ble-test-system">项目首页</a>　·　<a href="https://github.com/Jeffaaay/ccl-ble-test-system/releases/tag/v0.1.0">重新下载 Quickstart 现场包</a></footer>
+<p>原图 P6、P8 中间的第 2 脚均留空。先单独验证第 1 路到 P6、第 5 路到 P8，再逐路查串路和关断。用合适的差分或隔离采集观察输出。未验证前不接产品。</p>
+<footer>结束后断电并恢复电脑网卡。此包仅供 PA3 / PA8 双使能样板空载验证，未进行现场实测。不要用四线版的脚本或固件。</footer>
 </article>
 </body></html>

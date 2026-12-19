@@ -1,8 +1,8 @@
-# CCL 三机联调 0.2.1
+# CCL 三机联调 0.2.2
 
 ## 现场电脑
 
-从仓库根目录的 [windows](../windows/) 找到 ZIP。完整解压到新的可写目录，保留 _internal，旧设置和历史结果请保留在原处。Windows 用户可直接启动 CCL-Field.exe，选 0 仅做离线自检。详细流程见[现场先看](docs/现场先看.txt)和[技术说明](docs/技术说明.txt)。
+在 [windows](../windows/) 找到 `CCL-Field-v0.2.2-Windows-x64.zip`，完整解压到新目录，保留 `_internal`。旧设置和历史结果保留在原处。启动 `CCL-Field.exe`，选 0 仅做离线自检。切换板仅支持 `2EN 0.1.1`，请先核对[板卡接线](../tools/flash/README.md)。操作步骤见[现场先看](docs/现场先看.txt)和[技术说明](docs/技术说明.txt)。
 
 | 菜单 | 用途 | 注意 |
 |---|---|---|

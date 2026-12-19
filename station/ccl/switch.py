@@ -1,4 +1,4 @@
-"""Offline two-bank selector for the A01 STM32 board, without GPIO or transport."""
+"""Offline two-bank selector for the 2EN STM32 board, without GPIO or transport."""
 
 
 class SwitchBoard:

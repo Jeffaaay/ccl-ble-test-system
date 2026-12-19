@@ -12,5 +12,6 @@ tools/js320/Results/
 Results/
 settings.json
 windows/*
-!windows/CCL-Field-v0.2.1-Windows-x64.zip
+!windows/CCL-Field-v0.2.2-Windows-x64.zip
+!windows/CCL-Switch-2EN-PA3-PA8-v0.1.1-Quickstart-Windows.zip
 !windows/SHA256SUMS

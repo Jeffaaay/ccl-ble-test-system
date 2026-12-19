@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parent
 os.chdir(ROOT)
 BUILD = Path("build")
 DEPS = Path(".deps")
-NAME = "CCL-Switch-A01-v0.1.0"
+NAME = "CCL-Switch-2EN-PA3-PA8-v0.1.1"
 LOCK = {
     "device": ("STMicroelectronics/cmsis-device-f1", "v4.3.5", "0561e49540ca8b951b1bec7e9039ccfa056b8c76fc341df586eae3e4b25f28f4"),
     "hal": ("STMicroelectronics/stm32f1xx-hal-driver", "v1.1.10", "76fe7723907f429e5518ab4a3b40c89a10b065504eb6f20b0f6a5cebe741d3da"),
@@ -82,6 +82,8 @@ def build():
         target.with_suffix("." + ext + ".sha256").write_bytes((sha + "  " + target.name + "\n").encode())
         print(target, sha)
     raw = elf.with_suffix(".bin").read_bytes()
+    if b"HELLO 2EN 0.1.1\n\0" not in raw:
+        raise ValueError("Firmware identity does not match 2EN wiring")
     if not (len(raw) <= 65536 and int.from_bytes(raw[:4],"little")==0x20005000):
         raise ValueError("Unexpected image bounds or initial stack pointer")
     for i in [1,3,11,14,15,16+23,16+28]:

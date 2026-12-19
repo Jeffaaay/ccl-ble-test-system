@@ -25,11 +25,10 @@ from .pulse_analysis import analyze_voltage
 # The field build includes the same acquisition and board clients as the USB kit.
 if not getattr(sys, "frozen", False):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from tools.bench.switch_test import Link, PAIRS
+from tools.bench.switch_test import BOARD_VERSION, Link, PAIRS
 from tools.js320.js320_test import Window, select_devices, VERSION as USB_VERSION
 from tools.js320.voltage_plot import render_svg
 
-BOARDS = ("2EN 0.1.1", "A01 0.1.0")
 # Firmware stops both paths at 1 second. Leave margin for STATUS and OFF.
 HOLD_S = 0.82
 
@@ -88,8 +87,8 @@ def routes(slots, combined):
 def validate(cfg, slots, mode):
     if mode not in ("probe", "voltage", "combined") or (mode == "probe" and slots):
         raise ValueError("模式或槽位参数错误")
-    if not isinstance(cfg, dict) or cfg.get("board") not in BOARDS:
-        raise ValueError("须明确配置实板对应的固件版本")
+    if not isinstance(cfg, dict) or cfg.get("board") != BOARD_VERSION:
+        raise ValueError(f"仅支持 {BOARD_VERSION}。请核实板上接线和固件，勿直接改配置跳过核对。")
     IPv4Address(str(cfg["switch_ip"]))
     if mode == "probe":
         return

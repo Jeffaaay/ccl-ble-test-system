@@ -1,4 +1,4 @@
-Third-party notices for the A01 firmware image
+Third-party notices for the CCL 2EN switch firmware
 
 FreeRTOS Kernel V11.2.0 (MIT)
 Copyright (C) 2021 Amazon.com, Inc. or its affiliates. All Rights Reserved.

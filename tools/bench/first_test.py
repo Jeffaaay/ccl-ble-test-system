@@ -1,4 +1,4 @@
-"""Single-action menu for the A01 bench tool."""
+"""Single-action menu for the packaged bench tool."""
 
 import sys
 
@@ -26,7 +26,7 @@ def main(argv=None) -> int:
         print("本菜单不接受命令行参数，已取消。", file=sys.stderr)
         return 2
     print(
-        "A01 切换板空载测试    192.168.8.180:5500\n"
+        f"{switch_test.BOARD_VERSION} 切换板空载测试    192.168.8.180:5500\n"
         "请断开标签、仪器和其他负载，确认空载且板卡由本工具独占。\n"
         "首次只选 1。看到 STATUS IDLE 0 0 0 后，重新打开菜单才能选路。\n"
         "若显示 FAULT 或通信异常，请停下检查。\n\n"
