@@ -1,0 +1,12 @@
+settings.json
+*.local.json
+Results/
+data/
+*.sqlite*
+*.db*
+*.jls
+*.npy
+*.raw
+*.log
+*.csv
+.pytest_cache/

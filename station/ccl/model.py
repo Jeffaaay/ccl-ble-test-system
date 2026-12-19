@@ -1,0 +1,116 @@
+from __future__ import annotations
+
+import json
+import math
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Protocol
+
+from .plc import Frame
+
+DEFAULT_PROFILE = Path(__file__).resolve().parents[1] / "config" / "simulation.json"
+SCENARIOS = ("normal", "mixed", "duplicate", "timeout", "wrong_code", "no_ack")
+PAIRS = ((1, 5), (2, 6), (3, 7), (4, 8))
+
+
+def read_profile(path: Path = DEFAULT_PROFILE) -> dict:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+        return _validate(data)
+    except (TypeError, KeyError, OverflowError) as ex:
+        raise ValueError(f"仿真配方结构有误 · {ex}") from ex
+
+
+def _number(value):
+    return type(value) in (float, int) and math.isfinite(value)
+
+
+def _validate(data: dict) -> dict:
+    if data["profile"] != "simulation" or not isinstance(data["recipe"], str) or not data["recipe"].strip():
+        raise ValueError("此版本仅支持仿真配方")
+    limits = data["limits"]
+    for name in ("battery_v", "ble_dbm", "bond_dbm"):
+        lo, hi = limits[name]
+        if not (_number(lo) and _number(hi) and lo < hi):
+            raise ValueError(name)
+    if not -20 <= limits["battery_v"][0] < limits["battery_v"][1] <= 20:
+        raise ValueError("电压超出仿真量程")
+    if not _number(limits["resistance_lt_ohm"]) or not 0 < limits["resistance_lt_ohm"] <= 31:
+        raise ValueError("电阻门限超出仿真量程")
+    offsets = limits["correction_db"]
+    if len(offsets) != 8 or not all(map(_number, offsets)):
+        raise ValueError("需八个补偿值")
+    s = data["station1"]
+    serials = s["js_serials"]
+    if (not isinstance(serials, list) or len(serials) != 2 or len(set(serials)) != 2
+            or any(not isinstance(v, str) or not v or v.strip() != v for v in serials)):
+        raise ValueError("两台 JS320 必须分别绑定")
+    ports = s["ports"] + [s["retest"], s["verify"]]
+    if len(ports) != 10 or len(set(ports)) != 10 or any(
+        not re.fullmatch(r"RF[12]\.[1-8]", p) for p in ports
+    ):
+        raise ValueError("CMP180 端口重复或无效")
+    if any(ports[a-1][:3] == ports[b-1][:3] for a, b in PAIRS):
+        raise ValueError("一对标签不能共用同一射频组")
+    for key in ("rf_timeout_ms", "voltage_window_ms"):
+        if type(s[key]) is not int or s[key] <= 0:
+            raise ValueError(key)
+    if type(s["retests"]) is not int or not 0 <= s["retests"] <= 3:
+        raise ValueError("复测次数应为 0 到 3")
+    for group, maximum in ((data["station2"]["channels"], 12), (data["station3"]["ports"], 8)):
+        if len(group) != 8 or len(set(group)) != 8 or any(type(n) is not int or not 1 <= n <= maximum for n in group):
+            raise ValueError("八个槽位必须有独立通道")
+    return data
+
+
+@dataclass
+class Piece:
+    slot: int
+    status: str = "HOLD"
+    reason: str = "未完成"
+    code: str = ""
+    values: dict = field(default_factory=dict)
+    attempts: list[dict] = field(default_factory=list)
+
+    def decide(self, status: str, reason: str) -> None:
+        if status not in ("OK", "NG", "HOLD"):
+            raise ValueError(status)
+        self.status, self.reason = status, reason
+
+
+@dataclass(frozen=True)
+class Capture:
+    cycle: int
+    slot: int
+    attempt: int
+    port: str
+    corrected_payloads: tuple[bytes, ...]
+    powers: tuple[float, ...]
+    elapsed_ms: int
+    js_serial: str = ""
+    wave_v: tuple[float, ...] = ()
+
+
+@dataclass(frozen=True)
+class Verification:
+    cycle: int
+    slot: int
+    qr: str
+    tag: str
+    grade_ok: bool
+
+
+class Bench(Protocol):
+    def pair(self, positions: tuple[int, ...]) -> list[Capture]: ...
+    def retest(self, slot: int, attempt: int) -> Capture: ...
+    def send_field(self, slot: int, packet: bytes) -> bytes: ...
+    def verify(self, slot: int) -> Verification: ...
+    def scan_battery(self, slots: list[int]) -> bytes: ...
+    def read_cells(self, slot: int) -> tuple[str, str]: ...
+    def read_power(self, slot: int, port: int) -> float: ...
+    def read_code(self, slot: int) -> str: ...
+
+
+def occupied(frame: Frame) -> list[int]:
+    return [s for s in range(1, 9) if frame.mask & (1 << (s - 1))]

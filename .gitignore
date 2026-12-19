@@ -9,3 +9,8 @@ __pycache__/
 .vscode/
 dist/
 tools/js320/Results/
+Results/
+settings.json
+windows/*
+!windows/CCL-Field-v0.2.1-Windows-x64.zip
+!windows/SHA256SUMS

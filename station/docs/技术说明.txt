@@ -1,0 +1,59 @@
+CCL-Field 0.2.1    命令行与联测记录
+
+在解压目录进入 PowerShell，可执行 .\CCL-Field.exe --help 和 .\CCL-Field.exe 各子命令 --help。
+--self-test 只使用模拟数据。菜单入口按程序所在目录读写。命令行默认相对于当前工作目录读写。
+各批次输出到 Results 下，批号请使用正整数。采集员按《现场先看》操作。以下命令使用前也须核对相同的现场条件。
+
+一号机
+.\CCL-Field.exe m1 probe --config settings.json --cycle 1 --confirm-wiring
+.\CCL-Field.exe m1 voltage --config settings.json --cycle 2 --slots 1 5 --confirm-wiring
+.\CCL-Field.exe m1 combined --config settings.json --cycle 3 --slots 1 --confirm-wiring --confirm-rf-reset
+
+切换板使用 TCP 5500。连接即全关，验证 HELLO 与空闲状态。当前支持 2EN 0.1.1 和 A01 0.1.0。
+A 接 1–4，B 接 5–8，传入各自的 JS320 序列号。选通会核对批内序号及两组槽号。每轮要求关断应答和 IDLE。
+板上报 READY 并不证明模拟开关已实际导通。先用两个可区分的信号做直连和换位验证。
+预先开电压流，丢弃 READY 之前的旧数据块。按时基与抽取步长计算有效采样率。仅接受连续的 1 MHz 窗口。
+summary.csv 是逐片摘要。完整条件、重试、指标和回包见 report.json。NPY 是 float32 电压数组，单位 V。
+first_utc 对应首样本，last_utc 为按采样率推算的末样本。两者与 ready_time64、rf_start_time64、rf_end_time64
+均采用 Joulescope time64。射频起止为电脑调用时刻。USB 与射频按同一次选通关联，无共用硬件触发，三频道可能跨出 200 ms。
+同批不同槽读到同一 ID 均待核。联调未接入生产数据库，批次异常时整批待核，已完成的原判定保留在 before_abort。
+如需对照已测的历史 ID，tested_ids_db 填本机可信的 tested_ids.db 副本路径，留空时不查旧库。
+相对路径按 settings.json 所在目录计算，可用正斜杠。history_match 为真表示旧库有记录，不能证明喷印完成。
+旧库只读。对明确 RUN_PASS 或 RUN_FAIL 的标签查重。历史重复标记 E105，待核项仍待核。无打印回执，不写已测库。
+rf_state 单列原射频结论，resistance_state 为压降结论。明确的射频超限判 NG。射频合格但压降不足三组，
+或直流基线、有效发射电压非正时，联测整片待核。波形独立结论照常记录。该检查假设测量标签的正向直流电压。
+可靠性码 98 的全套回包只作旧版对照，见 reference_only。它不作为通过、超限或 ID 投票依据。
+
+参考电流 reference_ma 默认 14.5 mA，旧波形对照也验证了 12 mA。resistance_max_ohm 默认 10 Ω。
+以至少三组有效发射压降分别除以参考电流，平均值不超过上限才通过。这与二号机实测交流内阻是两个指标。
+settings.json 内 limits 是参考版初始射频范围。前两项用 dBm，后三项用 kHz，区间含两端。
+联测单频道 trigger_s 默认 0.4 秒，须小于 0.82 秒。三次超时可能超出总预算。各项需用现场样本和批准的参数核对。
+菜单 4 与 cmp 子命令独立运行，单频道默认 1 秒。该子命令如需覆盖配方，请将 limits 内部的五项单独保存为 JSON，
+传入 --limits 文件名。单片超过切换预算时保留日志，先定位哪个频道花时最多。
+
+二号机
+回放命令示例，数值仅用于离线验证。请从上一次的目录复制完整 hp.raw 到当前目录，保留最后一行结束符。
+.\CCL-Field.exe hp --cycle 101 --replay hp.raw --voltage 2.8 3.3 --resistance-lt 10
+真实测试需使用 --host IP --port 端口号 --confirm-scpi 替换 --replay hp.raw，并确认接线和仪器预设。
+--channels 3,2,1,4,5,6,7,12 表示按槽位排列的通道号。--empty 5 声明第 5 槽空，仍要求收到八行。
+电压含上下限，正内阻严格小于设定值。缺少判定配方只记录。未配置扫码、自动贴标或按序号补录。
+
+三号机
+用 --manual 记录已读到的 dBm。例中的字段名与信道要换成现场实际值。仪器已有补偿则加 --compensated。
+.\CCL-Field.exe cmw --cycle 201 --ports 2 --slot 1 --manual --channel 37 --field demo_avg
+回放时保持原批号和通道。将 readings.json 和 codes.json 从对应结果目录复制到当前目录。限值示例只用于回放。
+.\CCL-Field.exe cmw --cycle 201 --ports 2 --slot 1 --replay readings.json --qr-file codes.json --channel 37 --field demo_avg --power -20 -8 --correction-db 0
+单口给一个带符号补偿值。八口按 RF1–8 顺序给八个补偿值。仪器已补偿时软件修正量应为 0。缺成品码或批内重码须待核。
+省略 --ports 时按 RF1–8 逐槽处理。自定义 --ports 的八个端口号按槽位顺序排列。
+--adapter 指定受信任的现场读取程序。每次启动一个进程，仅测一个端口。读取程序应核对仪器身份并触发新测量。
+本包不含已调通的 CMW100 读取程序，不能直接代替它。如为外部 Python 脚本，须另有 Python 3，可用 --python 指定。
+程序通信采用单行 UTF-8 JSON，输入输出示例见下文。返回须原样带回请求标识、批次、槽位、端口。诊断信息写 stderr。
+所有 handoff.json 均为结果预览，不会实际驱动机械设备。
+
+请求示例
+{"request_id":"example","cycle":201,"slot":1,"port":2,"channel":"37","field":"demo_avg"}
+应答示例
+{"request_id":"example","cycle":201,"slot":1,"port":2,"channel":"37","field":"demo_avg","status":"OK","dbm":-16.0,"compensated":false,"raw":"demo reading -16 dBm"}
+成品码文件示例
+{"cycle":201,"slots":{"1":"DEMO-01"}}
+status 也可为 NO_SIGNAL、TIMEOUT、ERROR。异常不沿用上次读数。适配程序超时或报错时请先检查实机状态。

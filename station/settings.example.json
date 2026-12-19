@@ -1,0 +1,56 @@
+{
+  "board": "未核实",
+  "switch_ip": "",
+  "serials": {
+    "A": "",
+    "B": ""
+  },
+  "reference_ma": 14.5,
+  "resistance_max_ohm": 10,
+  "cmp_ip": "",
+  "cmp_port": 5025,
+  "trigger_s": 0.4,
+  "tested_ids_db": "",
+  "rf_ports": {
+    "1": "",
+    "2": "",
+    "3": "",
+    "4": "",
+    "5": "",
+    "6": "",
+    "7": "",
+    "8": ""
+  },
+  "attenuation_db": {
+    "1": null,
+    "2": null,
+    "3": null,
+    "4": null,
+    "5": null,
+    "6": null,
+    "7": null,
+    "8": null
+  },
+  "limits": {
+    "nominal_power_dbm": [
+      -17,
+      -9
+    ],
+    "peak_power_dbm": [
+      -17,
+      -9
+    ],
+    "freq_accuracy_khz": [
+      -150,
+      150
+    ],
+    "freq_drift_khz": [
+      -100,
+      100
+    ],
+    "freq_offset_khz": [
+      -100,
+      100
+    ]
+  }
+}

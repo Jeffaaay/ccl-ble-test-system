@@ -1,0 +1,2 @@
+numpy==2.5.5
+pyjoulescope_driver==2.5.9

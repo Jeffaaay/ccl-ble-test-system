@@ -1,6 +1,14 @@
-# CCL 蓝牙标签测试 · 一号机现场工具
+# CCL 蓝牙标签测试 · 三机联调
 
-## JS320 电压测试
+**[Windows x64 联调包 v0.2.1](https://github.com/Jeffaaay/ccl-ble-test-system/raw/refs/heads/main/windows/CCL-Field-v0.2.1-Windows-x64.zip)** · [现场说明](station/docs/现场先看.txt) · [源码与测试](station/)
+
+已在本仓库 main 分支、工作区干净的电脑执行 `git pull --ff-only origin main`。首次使用可在空目录上一级执行 `git clone https://github.com/Jeffaaay/ccl-ble-test-system.git`。如有本地修改、分支不同或同名目录冲突，先保留现状，在新目录克隆。
+
+拉取后，`windows/` 里已有可运行程序的 ZIP。解压到新目录后双击 `CCL-Field.exe`，选 0 做离线自检。只下载或更新无需启动硬件。旧目录的程序、配置和结果不会自动迁移。不要把现场设置和数据推回仓库。
+
+一号机客户端可识别 A01 和 2EN。下方烧录工具仅用于 A01。**不要把 A01 固件烧到两使能的板子上。** 本次联调更新无需烧录。
+
+## JS320 独立电压测试
 
 请重新下载 v0.1.1，解压到新文件夹。已修复有效采样率为 1 MHz、采样编号步长为 16 时误报 0 点的问题。
 

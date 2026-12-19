@@ -1,0 +1,107 @@
+"""Create a portable Windows distribution and run an offline test from the extracted zip."""
+from hashlib import sha256
+import json
+from pathlib import Path
+from shutil import copyfile
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from zipfile import ZIP_DEFLATED, ZipFile
+
+ROOT = Path(__file__).resolve().parent
+USB = ROOT.parent / "tools"
+OUT = ROOT / "dist"
+sys.path.insert(0, str(USB / "js320"))
+import package_windows
+from field import VERSION
+
+NAME = f"CCL-Field-v{VERSION}-Windows-x64"
+
+
+def check(exe, args, rc=0, stdin=None):
+    run = subprocess.run([exe,*args], cwd=exe.parent, input=stdin, capture_output=True,
+                         encoding="utf8",errors="replace",timeout=40)
+    if run.returncode != rc:
+        raise RuntimeError(f"{args} {run.returncode}\n{run.stdout}\n{run.stderr}")
+    return run.stdout
+
+
+def verify(exe):
+    base = exe.parent
+    if "离线自检通过" not in check(exe,["--self-test"]):
+        raise RuntimeError("Missing offline test confirmation")
+    for command in ("cmp", "hp", "cmw", "m1", "js"):
+        check(exe,[command, "--help"])
+    check(exe,["m1", "probe", "--config", "settings.json", "--cycle", "1", "--confirm-wiring"],2)
+    if (base/"Results").exists():
+        raise RuntimeError("Unexpected acquisition during self-test")
+    check(exe,["js","--self-test"])
+    simulated, = (base/"Results/js320").glob("*SIMULATED*COMPLETE.zip")
+    with ZipFile(simulated) as z:
+        if z.testzip() or len(z.read("SIMULATED-DEMO.csv").splitlines()) != 200001:
+            raise RuntimeError("USB result integrity check failed")
+    (base/"scan.raw").write_bytes(b"".join(f"+1.50E+0,+3.10E+0,{n:02d}\r\n".encode() for n in range(8,0,-1)))
+    check(exe,["hp","--cycle","41","--replay","scan.raw","--voltage","2.8","3.3","--resistance-lt","10"])
+    (base/"qr.json").write_text('{"cycle":42,"slots":{"1":"TEST-1"}}')
+    row = dict(cycle=42,slot=1,port=2,channel="37",field="demo",compensated=False,
+               status="OK", dbm=-16,raw="simulated")
+    (base/"rf.json").write_text(json.dumps([row]))
+    check(exe,["cmw","--cycle","42","--ports","2","--slot","1","--replay","rf.json","--qr-file","qr.json",
+               "--channel","37","--field","demo","--power","-20","-8","--correction-db","0"])
+    for machine, size in [(2,8),(3,1)]:
+        path, = (base/"Results/m23").glob(f"M{machine}-*REPLAY*/report.json")
+        info = json.loads(path.read_text(encoding="utf8"))
+        if len(info["slots"]) != size or any(p["status"] != "OK" for p in info["slots"]):
+            raise RuntimeError(f"Replay verification failure M{machine}")
+    print("Extracted ZIP passed offline checks: algorithms, invalid profile, USB, HP8, CMW replay, 5 command menus.")
+
+
+def build():
+    OUT.mkdir(exist_ok=True)
+    config = json.loads((ROOT/"settings.example.json").read_text(encoding="utf-8-sig"))
+    safe = dict(board="未核实", switch_ip="", serials={"A":"","B":""}, reference_ma=14.5,
+                resistance_max_ohm=10, cmp_ip="", cmp_port=5025, trigger_s=.4, tested_ids_db="",
+                rf_ports={str(i):"" for i in range(1,9)}, attenuation_db={str(i):None for i in range(1,9)},
+                limits=dict(nominal_power_dbm=[-17,-9], peak_power_dbm=[-17,-9], freq_accuracy_khz=[-150,150],
+                            freq_drift_khz=[-100,100], freq_offset_khz=[-100,100]))
+    if config != safe:
+        raise ValueError("Only the blank default configuration can be distributed")
+    with TemporaryDirectory(dir=OUT) as tmp:
+        stage = Path(tmp)
+        src = stage / "src"
+        for path in ["tools","tools/bench","tools/js320","ccl"]:
+            (src/path).mkdir(exist_ok=True,parents=True)
+            (src/path/"__init__.py").touch()
+        for name in ["bench/switch_test.py","js320/js320_test.py","js320/voltage_plot.py"]:
+            copyfile(USB/name,src/"tools"/name)
+        for name in ["ble","cmp180_analysis","cmp180_live","m1_live","m23_live","meters","model",
+                     "plc","pulse_analysis","workflow","inkjet","switch","transport"]:
+            copyfile(ROOT/"ccl"/f"{name}.py",src/"ccl"/f"{name}.py")
+        copyfile(ROOT/"field.py",src/"field.py")
+        subprocess.run([sys.executable,"-m","PyInstaller","--log-level","WARN","--onedir","--console",
+                        "--noupx","--name","CCL-Field","--workpath",stage/"build","--specpath",stage,
+                        "--distpath",stage,src/"field.py"],check=True,cwd=src)
+        app = stage/"CCL-Field"
+        release = stage/f"{NAME}.zip"
+        with ZipFile(release,"x",ZIP_DEFLATED) as z:
+            for file in sorted(app.rglob("*")):
+                if file.is_file():
+                    z.write(file,f"{NAME}/{file.relative_to(app).as_posix()}")
+            for doc in ["现场先看.txt","技术说明.txt"]:
+                z.writestr(f"{NAME}/{doc}",(ROOT/"docs"/doc).read_text(encoding="utf-8-sig").replace("\n","\r\n").encode("utf-8-sig"))
+            z.writestr(f"{NAME}/settings.json",json.dumps(safe,ensure_ascii=False,indent=2).encode("utf8"))
+            package_windows.NAME = NAME
+            package_windows.notices(z)
+        with ZipFile(release) as z:
+            if z.testzip():
+                raise RuntimeError("Package CRC error")
+            z.extractall(stage/"解压 测试")
+        verify(stage/"解压 测试"/NAME/"CCL-Field.exe")
+        pending = OUT/(stage.name+".partial")
+        copyfile(release,pending)
+        pending.replace(OUT/release.name)
+        print(OUT/release.name, sha256(release.read_bytes()).hexdigest())
+
+
+if __name__ == "__main__":
+    build()
