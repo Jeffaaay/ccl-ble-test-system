@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CCL · 现场工作台</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#162f40;--muted:#516b7a;--line:#d6e1e6;--green:#00695e;--red:#a62937}
+body{margin:0;background:#eff3f5;color:var(--ink);font:15px/1.55 "Segoe UI","Microsoft YaHei",sans-serif}
+header{background:#122939;color:white}
+main,.bar{max-width:1350px;margin:auto;padding:0 3.5%}
+.bar,.row,.actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.bar,.row{justify-content:space-between}
+.bar{padding-block:15px}.bar b{color:#78e1cc;letter-spacing:2px;margin-right:22px}
+a{color:#b9f7e7}h1,h2,p{margin:0}h1{font-size:26px}h2{font-size:18px}p,small{color:var(--muted)}
+section{background:white;border:1px solid var(--line);border-radius:12px;padding:20px;margin:16px 0}
+h1{margin:24px 0 5px}input,button{font:inherit;border:1px solid #a8bcc6;border-radius:6px;padding:8px 11px;background:white;color:inherit}
+input:focus-visible,button:focus-visible{outline:3px solid #00877466}
+input[type=checkbox]{accent-color:var(--green);width:18px;height:18px;margin:0 6px 0 0;vertical-align:middle}
+input[type=text]{width:100%;font-size:14px}button{cursor:pointer;font-weight:600}button:disabled{opacity:.48;cursor:default}
+#start{background:var(--green);border-color:var(--green);color:white}#stop{color:var(--red)}.actions{margin-top:16px}
+#slots,.result{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:15px}
+article{border:1px solid var(--line);padding:13px;border-radius:8px;display:grid;gap:7px;min-width:0;overflow-wrap:anywhere}
+article:has(input:checked){background:#f2fbf8;border-color:#74bdb0}article label{font-weight:600;cursor:pointer}
+article small{font-size:13px}#state{color:var(--green);font-weight:600}#error{color:var(--red);font-weight:600;overflow-wrap:anywhere}
+.OK{color:var(--green);background:#e8f8f3}.HOLD{background:#fff7df;color:#874d00}.NG{color:var(--red);background:#fff0f2}
+.EMPTY{background:#f5f7f8;color:var(--muted)}summary{cursor:pointer;color:#28596d}
+dl{display:grid;grid-template-columns:max-content auto;gap:5px 15px;font-size:14px}dd{margin:0;overflow-wrap:anywhere}
+@media(max-width:880px){#slots,.result{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:510px){#slots,.result{grid-template-columns:1fr}section{padding:14px}h1{font-size:20px}dl{display:block}dd{margin-bottom:10px}}
+</style>
+<header><div class="bar"><div><b>CCL</b>现场工作台</div><a href="/" target="_blank" rel="noopener">本机记录 ↗</a></div></header>
+<main>
+<div class="row"><h1 id="title">正在读取机台</h1><span id="state" role="status"></span></div>
+<p id="note"></p>
+<section>
+<div class="row"><label>测试批号　<input id="cycle" type="number" min="1" max="2147483647" step="1" placeholder="输入正整数"></label>
+<div><button id="all">全选八槽</button> <button id="clear">清空</button></div></div>
+<div id="slots"></div>
+<div class="actions"><button id="start" disabled>启动本批</button><button id="stop" disabled>停止后续测量</button>
+<button id="add" hidden>补录原批电芯码</button><p id="error" role="alert"></p></div>
+</section>
+<section><div class="row"><h2 id="batch">本次结果</h2><small id="elapsed"></small></div>
+<div id="details"><p>启动前请核对槽位和仪器。此页不控制 PLC、喷码或贴标。</p></div></section>
+<section><details><summary>查看当前配方及端口</summary><dl id="settings"></dl></details></section>
+<p>停止会等待当前仪器操作退出。关闭网页不会停止测量。退出工作台请在启动窗口按 Ctrl+C。</p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let state,pending=false,loaded=false,revision=0,shown;
+const names={serials:'JS320 序列号',reference_ma:'参考电流 mA',resistance_max_ohm:'电阻上限 Ω',rf_ports:'槽位 / 射频口',attenuation_db:'路径衰减 dB',limits:'射频限值',channels:'通道顺序',port:'端口',host:'仪器地址',cells_per_slot:'每槽码数',voltage:'电压范围 V',resistance_lt:'内阻小于 Ω',ports:'槽位 / RF 口',power:'功率范围 dBm',correction_db:'补偿 dB',channel:'频道',field:'功率字段',idn:'仪器身份',cmp_ip:'CMP180 地址',switch_ip:'切换板地址'};
+const boxes=[],fields=[];
+names.board='板型与固件';names.cmp_port='CMP180 端口';
+function add(parent,tag,txt){
+ const el=document.createElement(tag);el.textContent=txt;parent.append(el);return el
+}
+function initialize(s){
+ $('title').textContent=s.machine+' 号机 · '+s.title;
+ $('add').hidden=s.machine!==2;
+ const wiring=s.recipe.board==='8TO1 0.1.0'?'八选一板 · P6 接一台 JS320。按 1 至 8 逐槽测量，跳过空槽。':'2EN 独立输出。单台 JS320 勾选已接的一组，飞线后请勿运行。';
+ $('note').textContent=s.machine===1?(s.source==='rf'?'仅测射频，整片保留待核。每批会复位 CMP180。':wiring) :
+ s.machine===2?'先做电检，移位后按原批号、原槽位补码。空槽不用勾选。':'勾选有料位置，按槽扫码后测量。缺少成品码的槽位会保留待核。';
+ for(let [k,v] of Object.entries(s.recipe)){
+   add($('settings'),'dt',names[k]||k);add($('settings'),'dd',v===null?'未设置':JSON.stringify(v))
+ }
+ for(let n=1;n<=8;n++){
+   const card=add($('slots'),'article',''),label=add(card,'label',''),box=add(label,'input','');
+   box.type='checkbox';box.value=n;box.id='slot'+n;boxes.push(box);label.append('槽位 '+n);
+   const mapping=s.recipe.rf_ports?.[n]||s.recipe.channels?.[n-1]||s.recipe.ports?.[n-1];
+   if(mapping)add(card,'small',s.machine===2?'通道 '+mapping:s.machine===3?'RF '+mapping:mapping);
+   for(let i=1;i<=s.width;i++){
+     let f=add(card,'input','');f.type='text';f.maxLength=256;f.autocomplete='off';f.dataset.slot=n;
+     f.placeholder=s.machine===2?'电芯码 '+i:'成品二维码';f.setAttribute('aria-label','槽 '+n+' '+f.placeholder);
+     f.oninput=()=>{if(f.value)box.checked=true};fields.push(f);
+     f.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();fields.slice(fields.indexOf(f)+1).find(x=>boxes[x.dataset.slot-1].checked)?.focus()}}
+   }
+   box.onchange=()=>{if(!box.checked)fields.filter(f=>f.dataset.slot==n).forEach(f=>f.value='')};
+ }
+ loaded=true
+}
+function value(n,u){return typeof n==='number'?Number(n.toFixed(5))+' '+u:'—'}
+function result(s){
+ let r=s.run;
+ $('batch').textContent=s.cycle?'批次 '+s.cycle:'本次结果';
+ $('elapsed').textContent=r?value(r.elapsed_ms,'ms')+' · '+r.error_count+' 项异常':'';
+ const root=$('details');root.replaceChildren();
+ if(!r){add(root,'p',s.busy?'正在等待本批数据…':'暂无结果。这里不会发送 PLC、喷码或贴标指令。');return}
+ let grid=add(root,'div','');grid.className='result';
+ for(let p of r.slots){
+   let card=add(grid,'article','');card.className=p.status;
+   add(card,'strong','槽 '+p.slot+'　'+({OK:'合格',NG:'不合格',HOLD:'待核',EMPTY:'空槽'}[p.status]));
+   if(p.status==='EMPTY')continue;
+   if(s.machine===1){
+     if(p.rf_state)add(card,'span',(p.port||'')+' · '+p.rf_state+' · '+(p.tag_id||'未读到 ID'));
+     if(p.power_dbm&&Object.keys(p.power_dbm).length)add(card,'small','37 / 38 / 39 频道 · '+[37,38,39].map(k=>value(p.power_dbm[k],'dBm')).join(' / '));
+     if(p.serial)add(card,'span',value(p.min_v,'V')+' 至 '+value(p.max_v,'V')+' · '+value(p.ohms,'Ω'));
+   }else if(s.machine===2){
+     add(card,'span',value(p.volts,'V')+' · '+value(p.ohms,'Ω')+' · 电检 '+(p.electrical||'—'));
+     add(card,'span',p.cells.map(x=>x||'待补码').join(' / '));
+   }else{
+     add(card,'span','RF '+p.port+' · '+value(p.dbm??p.raw_dbm,'dBm'));
+     add(card,'span',p.code||'缺少成品码');
+   }
+   add(card,'small',p.reason);
+ }
+}
+function lock(){
+ const disabled=!state||state.busy||pending;
+ for(let el of [...boxes,...fields,$('cycle'),$('start'),$('add'),$('all'),$('clear')])el.disabled=disabled;
+ $('stop').disabled=!state?.busy||pending;
+}
+async function sync(path='/state',data){
+ const id=++revision;
+ if(data){pending=true;$('error').textContent='';lock()}
+ try{
+   const response=await fetch(path,data?{method:'POST',headers:{'Content-Type':'application/json','X-Panel':state.token},body:JSON.stringify(data)}:{});
+   const next=await response.json();if(id!==revision)return;
+   if(!response.ok)throw new Error(next.error||'请求失败');
+   if(loaded&&window.panelToken!==next.token){location.reload();return}
+   if(!loaded){window.panelToken=next.token;initialize(next)}
+   state=next;$('state').textContent=state.message;
+   const signature=JSON.stringify([state.busy,state.cycle,state.run]);
+   if(shown!==signature){result(state);shown=signature}
+   if(data&&path!='/stop')fields.forEach(f=>f.value='');
+ }catch(e){
+   if(id!==revision)return;
+   $('error').textContent=e.message;
+   if(!data){$('state').textContent='连接中断，请核查启动窗口';state=null}
+ }finally{if(data)pending=false;lock()}
+}
+function submit(supplement){
+ const cycle=$('cycle').valueAsNumber;
+ if(!Number.isInteger(cycle)||cycle<1||cycle>2147483647){$('error').textContent='请填写有效批号';return}
+ const slots=boxes.filter(b=>b.checked).map(b=>+b.value),codes={};
+ if(!slots.length){$('error').textContent='请选择有料槽位';return}
+ for(let n of slots){
+  const values=fields.filter(f=>+f.dataset.slot===n).map(f=>f.value);
+  if(values.some(Boolean))codes[n]=values
+ }
+ const action=supplement?'仅补录本批电芯码，不重新触发测量':'启动实际测量。已核对接线、配方和仪器独占'+(['rf','combined'].includes(state.source)?'，允许复位 CMP180':'');
+ if(confirm(state.machine+' 号机 · 批次 '+cycle+' · 槽 '+slots.join('、')+'\n'+action+'？'))sync(supplement?'/supplement':'/start',{cycle,slots,codes,confirmed:true});
+}
+$('start').onclick=()=>submit(false);$('add').onclick=()=>submit(true);
+$('all').onclick=()=>boxes.forEach(b=>b.checked=true);
+$('clear').onclick=()=>{boxes.forEach(b=>b.checked=false);fields.forEach(f=>f.value='');$('cycle').value='';$('error').textContent=''};
+$('stop').onclick=()=>sync('/stop',{cycle:state.cycle});
+sync();setInterval(()=>{if(!pending)sync()},900);
+</script>
+</html>

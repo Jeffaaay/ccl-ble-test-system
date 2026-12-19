@@ -13,6 +13,14 @@ static uint16_t tick;
 static bool enabled, trip, blocked;
 static char sent[128];
 
+#ifdef CCL_BOARD_8TO1
+#define EXPECTED_BOARD "8TO1 0.1.0"
+#define TEST_ROUTE "8 0"
+#else
+#define EXPECTED_BOARD "2EN 0.1.1"
+#define TEST_ROUTE "2 6"
+#endif
+
 void board_panic(void) { abort(); }
 bool board_tripped(void) { return trip; }
 uint16_t board_ticks(void) { return tick; }
@@ -50,13 +58,13 @@ static void start(void)
     session_open(&session);
     assert(!enabled);
     expect("HE","");
-    expect("LLO\r\n","HELLO 2EN 0.1.1\n");
-    expect("VERSION\n","VERSION 2EN 0.1.1\n");
+    expect("LLO\r\n","HELLO " EXPECTED_BOARD "\n");
+    expect("VERSION\n","VERSION " EXPECTED_BOARD "\n");
 }
 
 static void select_one(void)
 {
-    expect("SELECT 1 2 6\n","");
+    expect("SELECT 1 " TEST_ROUTE "\n","");
     tick=11;
     expect("","");
     tick=22;
@@ -64,25 +72,74 @@ static void select_one(void)
     assert(enabled);
 }
 
+#ifdef CCL_BOARD_8TO1
+static void eight_to_one(void)
+{
+    start();
+    for (int slot = 1; slot <= 8; ++slot) {
+        char line[64];
+        snprintf(line, sizeof line, "SELECT %d %d 0\n", slot, slot);
+        expect(line, "");
+        tick = 11;
+        expect("", "");
+        assert(!enabled);
+        tick = 22;
+        expect("", "");
+        assert(enabled);
+        tick = 223;
+        snprintf(line, sizeof line, "READY %d %d 0\n", slot, slot);
+        expect("", line);
+        snprintf(line, sizeof line, "STATUS READY %d %d 0\n", slot, slot);
+        expect("STATUS\n", line);
+        expect("OFF\n", "OFF\n");
+        expect("STATUS\n", "STATUS IDLE 0 0 0\n");
+        assert(!enabled);
+    }
+    start();
+    select_one();
+    tick = 223;
+    expect("", "READY 1 8 0\n");
+    expect("SELECT 2 1 5\n", "ERR SLOT\n");
+    assert(!enabled);
+    expect("SELECT 3 0 5\n", "ERR SLOT\n");
+    expect("SELECT 4 1 1\n", "ERR SLOT\n");
+    expect("SELECT 5 9 0\n", "ERR SLOT\n");
+    expect("SELECT 6 255 0\n", "ERR SLOT\n");
+    expect("SELECT 7 8\n", "ERR FORMAT\n");
+    expect("SELECT 7 8 0 1\n", "ERR FORMAT\n");
+    expect("STATUS\n", "STATUS IDLE 0 0 0\n");
+    assert(!enabled);
+}
+#endif
+
 int main(void)
 {
+#ifdef CCL_BOARD_8TO1
+    eight_to_one();
+#endif
     session_open(&session);
     expect("SELECT 1 1 5\n","ERR HELLO\n");
     start();
     expect("STATUS\n","STATUS IDLE 0 0 0\n");
     select_one();
     tick=223;
-    expect("","READY 1 2 6\n");
-    expect("STATUS\n","STATUS READY 1 2 6\n");
+    expect("","READY 1 " TEST_ROUTE "\n");
+    expect("STATUS\n","STATUS READY 1 " TEST_ROUTE "\n");
     expect("OFF\n","OFF\n");
     assert(!enabled);
-    expect("SELECT 1 2 6\n","ERR SEQ\n");
-    expect("SELECT 3 2 6\n","ERR SEQ\n");
+    expect("SELECT 1 " TEST_ROUTE "\n","ERR SEQ\n");
+    expect("SELECT 3 " TEST_ROUTE "\n","ERR SEQ\n");
     expect("SELECT 2 1 4\n","ERR SLOT\n");
     expect("SELECT 3 0 0\n","ERR SLOT\n");
+#ifdef CCL_BOARD_8TO1
+    expect("SELECT 4 7 0\n","");
+    expect("OFF\n","OFF\n");
+    expect("SELECT 5 1 0\nOFF\n","OFF\n");
+#else
     expect("SELECT 4 0 7\n","");
     expect("OFF\n","OFF\n");
     expect("SELECT 5 1 5\nOFF\n","OFF\n");
+#endif
     expect("SELECT 4294967296 1 5\n","ERR FORMAT\n");
     expect("SELECT 6 257 5\n","ERR FORMAT\n");
     expect("SELECT 6 -1 5\n","ERR FORMAT\n");

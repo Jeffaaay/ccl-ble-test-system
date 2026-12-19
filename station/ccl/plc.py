@@ -1,6 +1,6 @@
 """CCL1 PLC wire format. See docs/PLC.md for the handshake."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import IntEnum
 from struct import Struct
 
@@ -58,6 +58,16 @@ def encode(frame: Frame) -> bytes:
         _MAGIC, frame.kind, frame.machine, frame.cycle,
         frame.mask, frame.ng, frame.hold, frame.mark,
     )
+
+
+def handshake_preview(result: Frame) -> dict:
+    """Illustrate the proposed CCL1 exchange without claiming that any frame was sent."""
+    if result.kind != Kind.RESULT:
+        raise ValueError("预览需要同批判定")
+    start = Frame(Kind.START, result.machine, result.cycle, result.mask)
+    frames = [start, replace(start, kind=Kind.BUSY), result,
+              replace(result, kind=Kind.ACK), replace(result, kind=Kind.DONE)]
+    return {f.kind.name: encode(f).hex(" ") for f in frames}
 
 
 def decode(data: bytes) -> Frame:

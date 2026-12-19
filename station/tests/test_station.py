@@ -1,3 +1,4 @@
+import json
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
@@ -36,6 +37,30 @@ class StationTests(unittest.TestCase):
         self.assertEqual(self.station.history(), [])
         with self.assertRaises(ValueError):
             self.station.report(42)
+
+    def test_m1_historical_dual_meter_rows_remain_readable(self):
+        station = Station(self.root, 1)
+        profile = read_profile()
+        profile["station1"]["js_serials"] = ["old-A", "old-B"]
+        historical = {"slots": [{"slot": 5, "status": "OK", "values": {"serial": "old-B"}}],
+                      "events": ["第 1 轮 · 5"]}
+        with station.db(True) as db:
+            db.execute("INSERT INTO runs(cycle,mask,state,scenario,profile,report) VALUES(?,?,?,?,?,?)",
+                       (1, 16, "DONE", "normal", json.dumps(profile), json.dumps(historical)))
+        reopened = Station(self.root, 1)
+        self.assertEqual(reopened.report(1)["slots"], historical["slots"])
+        self.assertEqual(reopened.report(1)["profile"], profile)
+        current = reopened.simulate(2, mask=0x11)
+        self.assertEqual([row["values"]["step"] for row in current["slots"]], [1, 2])
+        self.assertEqual(len({row["values"]["serial"] for row in current["slots"]}), 1)
+
+    def test_m1_old_queued_recipe_cannot_silently_change_binding(self):
+        profile = read_profile()
+        profile["station1"]["js_serials"] = ["old-A", "old-B"]
+        Station(self.root, 1, profile).receive(Frame(Kind.START, 1, 1, 0x11))
+        resumed = Station(self.root, 1).simulate(1, mask=0x11)
+        self.assertEqual(resumed["result"]["hold"], 0x11)
+        self.assertEqual(resumed["print_orders"], [])
 
     def test_poll_and_ack_replay_across_restarts(self):
         self.assertEqual(self.station.receive(START, "mixed"), BUSY)

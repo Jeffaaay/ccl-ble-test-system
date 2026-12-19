@@ -27,7 +27,7 @@ p,small,.minor{color:var(--muted)}.minor,small{font-size:12px}h1+p{margin-top:5p
 .slot div{display:flex;align-items:center;justify-content:space-between;gap:3px}
 .slot b{font:600 20px "Consolas",monospace;color:var(--text)}.pill{display:inline-block;padding:2px 7px;border-radius:5px;font-weight:600;font-size:12px;background:var(--tint)}
 .slot strong{display:block;font-size:15px;color:var(--text);font-weight:600;margin:11px 0 3px}.slot small{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
-#trace{margin-top:14px;font-size:12px;color:var(--muted)}
+#trace{margin-top:14px;font-size:13px;color:var(--muted)}#trace b{color:var(--text)}
 .grid{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(0,1fr);gap:18px}
 .sub{border-top:1px solid var(--line);margin-top:14px;padding-top:14px}
 .mono,code,.num{font-family:Consolas,monospace;overflow-wrap:anywhere}.mono{font-size:14px}
@@ -57,7 +57,7 @@ input{width:215px}#recent{max-width:275px}.note{margin-top:12px;color:var(--gold
 <div role="alert" id="error"></div>
 <section class="panel">
 <div class="summary"><div class="chips"><h2 id="batch">等待模拟</h2><span class="minor" id="stamp"></span></div><div class="tags" id="counts"></div></div>
-<div class="slots" id="slots"></div><div id="trace"></div></section>
+<div class="slots" id="slots"></div><div class="chips" id="trace"></div></section>
 <div class="grid">
 <section id="detail" class="panel"></section>
 <section class="panel" id="signal"></section>
@@ -74,7 +74,7 @@ input{width:215px}#recent{max-width:275px}.note{margin-top:12px;color:var(--gold
 <script>
 const el=id=>document.getElementById(id), labels={OK:'合格',NG:'不良',HOLD:'待核',NA:'空位'};
 const options={normal:'正常生产',mixed:'混合异常',timeout:'超时或缺数',duplicate:'重复编号',wrong_code:'第九路错码',no_ack:'喷码回执丢失'};
-const stations=[null,['蓝牙与工作电压检测','CMP180 双通道　/　JS320 × 2　/　单片复测与喷码核验'],['电池与焊点电检','HP3561-12H　/　按通道取值　/　双电芯码追溯'],['接合后射频功率全检','CMW100　/　逐位采集　/　各端口独立补偿']];
+const stations=[null,['蓝牙与工作电压检测','1 台 JS320 逐槽测压　/　CMP180 射频检测与复测　/　喷码核验'],['电池与焊点电检','HP3561-12H　/　按通道取值　/　双电芯码追溯'],['接合后射频功率全检','CMW100　/　逐位采集　/　各端口独立补偿']];
 let machine=1,run=null,epoch=0,slot=1;
 const esc=v=>String(v??'—').replace(/[&<>"']/g,x=>'&#'+x.charCodeAt(0)+';');
 const two=n=>String(n).padStart(2,'0');
@@ -85,23 +85,44 @@ function summary(p){
  if(machine===2)return [v.ohms!=null?v.ohms.toFixed(2)+' Ω':'—',v.volts!=null?v.volts.toFixed(3)+' V':p.reason];
  return [v.dbm!=null?v.dbm.toFixed(2)+' dBm':'—',p.reason];
 }
+function showTrace(slots){
+ const trace=el('trace');
+ el('subtitle').textContent=stations[machine][1];
+ if(machine!==1){
+  trace.textContent=machine===2?'卡片显示电池与焊点的总阻值及电压。电芯码随原槽位记录。':'卡片显示补偿后的功率。每个位置单独保留原始值。';
+  return
+ }
+ const devices=run?.profile.station1.js_serials.length;
+ if(devices>1)el('subtitle').textContent='历史批次 · 使用 '+devices+' 台 JS320　/　新模拟使用 1 台 JS320';
+ if(!run?.result){
+  trace.textContent=run?'本批尚未生成结果。':'从 01 到 08 依次测量，跳过空位。点击槽位查看该片波形。';
+  return
+ }
+ if(!slots.length){trace.textContent='本批 8 个槽位均为空，未采集电压。';return}
+ const count=slots.filter(p=>p.values.wave_v?.length).length;
+ const order=slots.filter(p=>p.values.step).sort((a,b)=>a.values.step-b.values.step).map(p=>two(p.slot));
+ trace.innerHTML='<b>有波形 '+count+' / '+slots.length+' 片</b>'+
+  (order.length?'<span>测压顺序　'+esc(order.join(' → '))+'</span>':'')+
+  '<span>卡片显示最低电压，点击查看波形。</span>';
+}
 function selectSlot(n){
  slot=n;
- document.querySelectorAll('.slot').forEach(b=>b.classList.toggle('selected',Number(b.dataset.s)===n));
+ document.querySelectorAll('.slot').forEach(b=>b.setAttribute('aria-pressed',b.classList.toggle('selected',Number(b.dataset.s)===n)));
  const p=run?.slots.find(p=>p.slot===n), node=el('detail');
  if(!p){node.innerHTML='<h2>槽位 '+two(n)+'</h2><p id="empty">'+(run?'本批该位置未放产品。':'选择一个场景，点击“模拟一批”查看每片的测量和判定。')+'</p>';return}
  const v=p.values;
  let t='<div class="row"><div class="chips"><h2>槽位 '+two(n)+'</h2><span class="pill '+p.status+'">'+labels[p.status]+'</span><b>'+esc(p.reason)+'</b></div><span class="mono">'+esc(p.code||'未取得编号')+'</span></div>';
- const fields=machine===1?[['电压仪',v.serial],['喷码状态',v.print_state||'未下发'],['印刷评级',typeof v.grade_ok==='boolean'?(v.grade_ok?'合格':'不良'):'—'],['下发编号',v.sent_code],['二维码实读',v.qr],['第九路身份',v.reread]]:
+ const fields=machine===1?[['JS320 序列号',v.serial],['喷码状态',v.print_state||'未下发'],['印刷评级',typeof v.grade_ok==='boolean'?(v.grade_ok?'合格':'不良'):'—'],['下发编号',v.sent_code],['二维码实读',v.qr],['第九路身份',v.reread]]:
  machine===2?[['仪表通道',v.channel],['电压 / V',v.volts],['电阻 / Ω',v.ohms],['电芯 A',v.cells?.[0]],['电芯 B',v.cells?.[1]||'缺失'],['电检判定',v.electrical]]:
  [['天线口',v.port],['原始值 / dBm',v.raw_dbm?.toFixed(2)],['补偿 / dB',v.correction_db],['判定读数 / dBm',v.dbm],['二维码',p.code||'缺失'],['模拟合格区间',run.profile.limits.bond_dbm.join(' 至 ')]];
  t+='<div class="fields">'+fields.map(([k,x])=>'<div><span>'+k+'</span><b>'+esc(x)+'</b></div>').join('')+'</div>';
- if(v.wave_v){
+ if(v.wave_v?.length){
   const vs=v.wave_v,hi=Math.max(...vs),lo=Math.min(...vs);
   const pts=vs.map((x,i)=>(i*600/(vs.length-1))+','+(6+60*(hi-x)/(hi-lo||1))).join(' ');
-  t+='<div class="chart"><div class="row"><small>模拟电压波形　'+v.window_ms+' ms</small><small>最低 '+lo.toFixed(3)+' V　最高 '+hi.toFixed(3)+' V</small></div><svg viewBox="0 0 600 74" preserveAspectRatio="none" role="img" aria-label="模拟标签电压波形"><path stroke="#cee3df" d="M0 12H600M0 37H600M0 62H600"/><polyline points="'+pts+'" fill="none" stroke="#007c70" stroke-width="2"/></svg></div>';
- }
- if(p.attempts.length)t+='<div class="sub">'+p.attempts.map(a=>'<div class="row"><span>'+(a.attempt===1?'初测':'复测 '+(a.attempt-1))+'　'+esc(a.port)+'</span><span class="mono">'+(a.dbm?esc(a.dbm.join(' / '))+' dBm':'未取全')+'</span><b>'+esc(a.decision)+'</b></div>').join('')+'</div>';
+  const caption='槽位 '+two(n)+(v.step?' · 本批第 '+v.step+' 片':'')+' · 模拟电压波形 '+v.window_ms+' ms';
+  t+='<div class="chart"><div class="row"><small>'+esc(caption)+'</small><small>最低 '+lo.toFixed(3)+' V　最高 '+hi.toFixed(3)+' V</small></div><svg viewBox="0 0 600 74" preserveAspectRatio="none" role="img" aria-label="'+esc(caption)+'"><path stroke="#cee3df" d="M0 12H600M0 37H600M0 62H600"/><polyline points="'+pts+'" fill="none" stroke="#007c70" stroke-width="2"/></svg></div>';
+ }else if(machine===1)t+='<p class="note">该片没有可用的电压波形。</p>';
+ if(p.attempts.length)t+='<div class="sub">'+p.attempts.map(a=>'<div class="row"><span>'+(a.attempt===1?'射频初测':'射频复测 '+(a.attempt-1))+'　'+esc(a.port)+'</span><span class="mono">'+(a.dbm?esc(a.dbm.join(' / '))+' dBm':'未取全')+'</span><b>'+esc(a.decision)+'</b></div>').join('')+'</div>';
  node.innerHTML=t;
 }
 function draw(data){
@@ -114,7 +135,7 @@ function draw(data){
   const p=slots.find(s=>s.slot===i+1),t=summary(p),css=p?.status||'NA';
   return '<button class="slot '+css+'" data-s="'+(i+1)+'"><div><b>'+two(i+1)+'</b><span class="pill">'+(run?labels[css]:'待机')+'</span></div><strong>'+esc(t[0])+'</strong><small title="'+esc(t[1])+'">'+esc(t[1])+'</small></button>'
  }).join('');
- el('trace').textContent=['','初测配对　01 + 05　 /　02 + 06　 /　03 + 07　 /　04 + 08　 ·　卡片显示最低工作电压','卡片显示电池与焊点的总阻值及电压。电芯码随原槽位记录。','卡片显示补偿后的功率。每个位置单独保留原始值。'][machine];
+ showTrace(slots);
  const list=mask=>Array.from({length:8},(_,i)=>mask&(1<<i)?two(i+1):null).filter(Boolean).join('、')||'无';
  el('signal').innerHTML='<div class="row"><h2>PLC 结果回执</h2><span class="minor">CCL1　/　模拟</span></div>'+(result?
  '<dl>'+[['握手进度',run.state==='DONE'?'结果已确认':'等待 ACK'],['不良槽位',list(result.ng)],['待核槽位',list(result.hold)],['请求贴标',list(result.mark)]].map(([k,v])=>'<div><dt>'+k+'</dt><dd>'+v+'</dd></div>').join('')+'</dl><small>RESULT　16 字节</small><code>'+esc(result.hex)+'</code><p class="minor note">回执仅确认判定已收到。贴标动作未接入。</p>':'<p class="sub">尚未收到本批结果。</p>');
@@ -146,7 +167,7 @@ async function refresh(post=false,cycle=null){
 function change(n){
  machine=n;
  document.querySelectorAll('[data-m]').forEach(b=>b.classList.toggle('active',+b.dataset.m===n));
- el('title').textContent=stations[n][0];el('subtitle').textContent=stations[n][1];el('search').value='';
+ el('title').textContent=stations[n][0];el('search').value='';
  el('scenario').replaceChildren(...Object.entries(options).slice(0,n===1?6:4).map(([v,t])=>new Option(t,v)));
  el('scenario').value='mixed';el('occupied').value='239';draw({history:[],run:null});refresh();
 }

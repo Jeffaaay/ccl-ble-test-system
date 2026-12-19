@@ -1,4 +1,4 @@
-CCL-Field 0.2.2    命令行与联测记录
+CCL-Field 0.2.3    命令行与联测记录
 
 在解压目录进入 PowerShell，可执行 .\CCL-Field.exe --help 和 .\CCL-Field.exe 各子命令 --help。
 --self-test 只使用模拟数据。菜单入口按程序所在目录读写。命令行默认相对于当前工作目录读写。
@@ -9,8 +9,12 @@ CCL-Field 0.2.2    命令行与联测记录
 .\CCL-Field.exe m1 voltage --config settings.json --cycle 2 --slots 1 5 --confirm-wiring
 .\CCL-Field.exe m1 combined --config settings.json --cycle 3 --slots 1 --confirm-wiring --confirm-rf-reset
 
-切换板使用 TCP 5500。连接即全关。仅接受 HELLO 2EN 0.1.1，随后核对 STATUS IDLE 0 0 0。
-A 接 1–4，B 接 5–8，传入各自的 JS320 序列号。选通会核对批内序号及两组槽号。每轮要求关断应答和 IDLE。
+切换板使用 TCP 5500。连接即全关。先按配置核对 HELLO 及 STATUS IDLE 0 0 0，身份不符则退出。
+八选一板握手为 HELLO 8TO1 0.1.0，serials.P6 绑定一台 JS320。SELECT 序号 槽号 0，槽号为 1–8。
+2EN 旧板握手为 HELLO 2EN 0.1.1。A 接 1–4，B 接 5–8。该板只接一台时仅测实际接线的一组。
+两种板都按升序逐槽测，每轮要求关断应答和 IDLE。仅射频不访问切换板，命令示例如下。
+.\CCL-Field.exe m1 rf --config settings.json --cycle 4 --slots 1 5 --confirm-wiring --confirm-rf-reset
+单片复测及第九路核对见 docs/M1复核.md。三台设备在 handoff.json 中保存 CCL1 报文预览，未实际收发。
 板上报 READY 并不证明模拟开关已实际导通。先用两个可区分的信号做直连和换位验证。
 预先开电压流，丢弃 READY 之前的旧数据块。按时基与抽取步长计算有效采样率。仅接受连续的 1 MHz 窗口。
 summary.csv 是逐片摘要。完整条件、重试、指标和回包见 report.json。NPY 是 float32 电压数组，单位 V。
@@ -36,7 +40,7 @@ settings.json 内 limits 是参考版初始射频范围。前两项用 dBm，后
 .\CCL-Field.exe hp --cycle 101 --replay hp.raw --voltage 2.8 3.3 --resistance-lt 10
 真实测试需使用 --host IP --port 端口号 --confirm-scpi 替换 --replay hp.raw，并确认接线和仪器预设。
 --channels 3,2,1,4,5,6,7,12 表示按槽位排列的通道号。--empty 5 声明第 5 槽空，仍要求收到八行。
-电压含上下限，正内阻严格小于设定值。缺少判定配方只记录。未配置扫码、自动贴标或按序号补录。
+电压含上下限，正内阻严格小于设定值。缺少判定配方只记录。网页按原槽位补码，命令行可用 --qr-file。见 docs/HP3561.md。
 
 三号机
 用 --manual 记录已读到的 dBm。例中的字段名与信道要换成现场实际值。仪器已有补偿则加 --compensated。
@@ -46,7 +50,7 @@ settings.json 内 limits 是参考版初始射频范围。前两项用 dBm，后
 单口给一个带符号补偿值。八口按 RF1–8 顺序给八个补偿值。仪器已补偿时软件修正量应为 0。缺成品码或批内重码须待核。
 省略 --ports 时按 RF1–8 逐槽处理。自定义 --ports 的八个端口号按槽位顺序排列。
 --adapter 指定受信任的现场读取程序。每次启动一个进程，仅测一个端口。读取程序应核对仪器身份并触发新测量。
-本包不含已调通的 CMW100 读取程序，不能直接代替它。如为外部 Python 脚本，须另有 Python 3，可用 --python 指定。
+内置 SCPI 读取见 docs/CMW100.md。未完成现场验证。若另用外部 Python 脚本，须另有 Python 3，可用 --python 指定。
 程序通信采用单行 UTF-8 JSON，输入输出示例见下文。返回须原样带回请求标识、批次、槽位、端口。诊断信息写 stderr。
 所有 handoff.json 均为结果预览，不会实际驱动机械设备。
 

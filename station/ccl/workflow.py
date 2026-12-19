@@ -6,7 +6,7 @@ from math import isfinite
 from .ble import consensus, decode_tag_id
 from .inkjet import accepted, field_packet
 from .meters import judge_battery, judge_power, parse_scan
-from .model import PAIRS, Bench, Capture, Piece, occupied
+from .model import Bench, Capture, Piece, js_serial, occupied
 from .plc import Frame, Kind
 
 
@@ -32,7 +32,7 @@ def evaluate_ble(p: Piece, sample: Capture, cycle: int, profile: dict) -> bool:
     log = {"attempt": n, "port": port, "elapsed_ms": sample.elapsed_ms}
     p.attempts.append(log)
     if n == 1:
-        expected = cfg["js_serials"][int(p.slot > 4)]
+        expected = cfg["js_serials"][0]
         wave = sample.wave_v
         if (sample.js_serial != expected or not wave or len(wave) < 3
                 or not all(map(number, wave)) or not 0 < min(wave) < max(wave)):
@@ -79,19 +79,17 @@ def check_unique(pieces: dict[int, Piece], seen: Callable[[str], bool]) -> None:
 
 def run_ble(req: Frame, cfg: dict, bench: Bench, parts: dict[int, Piece], events: list, seen, record):
     retries = []
-    for i, pair in enumerate(PAIRS, 1):
-        slots = tuple(s for s in pair if s in parts)
-        if not slots:
-            continue
-        events.append(f"第 {i} 轮 · " + " + ".join(map(str, slots)))
-        samples = bench.pair(slots)
-        if sorted(s.slot for s in samples) != list(slots):
-            raise ValueError("双路响应与槽位不符")
-        for s in samples:
-            if evaluate_ble(parts[s.slot], s, req.cycle, cfg):
-                retries.append(s.slot)
+    serial = js_serial(cfg["station1"])
+    for step, slot in enumerate(sorted(parts), 1):
+        sample = bench.measure(slot)
+        if not isinstance(sample, Capture) or sample.slot != slot:
+            raise ValueError("单路响应与槽位不符")
+        parts[slot].values["step"] = step
+        events.append(f"第 {step} 步 · 槽 {slot} · {serial} 采集后断开")
+        if evaluate_ble(parts[slot], sample, req.cycle, cfg):
+            retries.append(slot)
 
-    for slot in sorted(retries):
+    for slot in retries:
         for attempt in range(2, 2 + cfg["station1"]["retests"]):
             events.append(f"槽 {slot} · 单片射频复测")
             if not evaluate_ble(parts[slot], bench.retest(slot, attempt), req.cycle, cfg):
@@ -153,6 +151,21 @@ def run_ble(req: Frame, cfg: dict, bench: Bench, parts: dict[int, Piece], events
         events.append(f"槽 {slot} · 第九路 · {p.reason}")
 
 
+def apply_cell_codes(parts, rows, count, seen=lambda _: False):
+    for slot, p in parts.items():
+        cells = rows[slot]
+        p.values["cells"] = cells
+        p.code = ""
+        status = p.values.get("electrical", "HOLD")
+        if status in ("OK", "NG"):
+            p.decide(status, "电检合格" if status == "OK" else "电压或电阻越限")
+        if len(cells) == count and all(map(valid_code, cells)):
+            p.code = cells[0]
+        elif status != "HOLD":
+            p.decide("HOLD", "电芯码缺失")
+    check_unique(parts, seen)
+
+
 def run_battery(req, cfg, bench, parts, events, seen):
     mapping = cfg["station2"]["channels"]
     limits = cfg["limits"]
@@ -163,18 +176,12 @@ def run_battery(req, cfg, bench, parts, events, seen):
     for slot, p in parts.items():
         channel = mapping[slot-1]
         volts, ohms = data[channel]
-        result = judge_battery(volts, ohms, *limits["battery_v"], limits["resistance_lt_ohm"])
+        result = judge_battery(volts, ohms, *limits["battery_v"], limits["resistance_lt_ohm"]) if ohms > 0 else "HOLD"
         p.values.update(channel=channel, volts=volts, ohms=ohms, electrical=result)
         p.decide(result, {"OK": "电检合格", "NG": "电压或阻值越限", "HOLD": "无效读数"}[result])
     events.append("记录贴标需求 · 下游补录电芯码")
-    for slot, p in parts.items():
-        cells = bench.read_cells(slot)
-        p.values["cells"] = cells
-        if len(cells) != 2 or not all(map(valid_code, cells)):
-            p.decide("HOLD", "电芯码缺失")
-        else:
-            p.code = cells[0]
-    check_unique(parts, seen)
+    cells = {s: bench.read_cells(s) for s in parts}
+    apply_cell_codes(parts, cells, cfg["station2"].get("cells_per_slot", 2), seen)
 
 
 def run_power(req, cfg, bench, parts, events, seen):

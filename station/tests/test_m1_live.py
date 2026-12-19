@@ -129,10 +129,10 @@ class TestLive(TestCase):
         code, report, _ = self.measure((), "probe")
         self.assertEqual((code, self.log,report["events"]), (0, ["HELLO","STATUS"], []))
 
-    def test_dual_four_pairs(self):
+    def test_independent_outputs_always_one_at_a_time(self):
         code, report, folder = self.measure(range(1,9), "voltage")
-        self.assertEqual((0,4), (code,self.log.count("OFF")))
-        self.assertEqual([e["slots"] for e in report["events"]], [[1,5],[2,6],[3,7],[4,8]])
+        self.assertEqual((0,8), (code,self.log.count("OFF")))
+        self.assertEqual([e["slots"] for e in report["events"]], [[s] for s in range(1,9)])
         for k, p in report["slots"].items():
             self.assertEqual((p["status"], p["serial"].upper(), p["step"]),
                              ("HOLD","ALPHA" if int(k) < 5 else "BETA",16))
@@ -143,7 +143,7 @@ class TestLive(TestCase):
     def test_eight_combined(self):
         code, report, _ = self.measure(range(8,0,-1))
         self.assertEqual((0,8,[]), (code,self.log.count("OFF"),report["errors"]))
-        self.assertEqual([e["slots"] for e in report["events"]],[[1],[5],[2],[6],[3],[7],[4],[8]])
+        self.assertEqual([e["slots"] for e in report["events"]], [[s] for s in range(1,9)])
         for k,p in report["slots"].items():
             self.assertEqual((p["status"],p["port"],p["tag_id"]), ("OK","RF1."+k,k.zfill(12)))
             self.assertAlmostEqual(p["pulse"]["r_avg_ohm"],5,places=3)
@@ -160,8 +160,71 @@ class TestLive(TestCase):
         self.assertTrue(all(p["status"] == "HOLD" for p in report["slots"].values()))
 
     def test_single_b(self):
-        code, report, _ = self.measure((8,))
-        self.assertEqual((code, report["events"][0]["target"]), (0,"1 0 8"))
+        self.bench.cfg["serials"]["A"] = ""
+        with patch.object(self.bench, "device_paths", return_value=["u/js320/beta"]):
+            code, report, _ = self.measure((8,5))
+        self.assertEqual((code, [e["target"] for e in report["events"]]), (0,["1 0 5","2 0 8"]))
+        self.assertEqual([p["serial"].upper() for p in report["slots"].values()], ["BETA"]*2)
+
+    def test_unconfirmed_rewiring_no_hardware(self):
+        with patch.object(m.socket, "create_connection") as net:
+            for serials, slots in [({"A":"alpha","B":"ALPHA"},[1]), ({"A":"alpha","B":""},[1,5])]:
+                with self.assertRaises(ValueError):
+                    m.execute(dict(self.bench.cfg, serials=serials), "voltage", slots, 9, self.out)
+            net.assert_not_called()
+
+    def test_8to1_one_usb_open_eight_single_selections(self):
+        self.bench.cfg.update(board="8TO1 0.1.0", serials={"P6":"ALPHA"})
+        with (patch.object(self.bench, "device_paths", return_value=["u/js320/ALPHA"]),
+              patch.object(self.bench, "open", wraps=self.bench.open) as usb):
+            code, report, folder = self.measure(range(8,0,-1))
+        self.assertEqual((code, report["errors"]), (0, []))
+        usb.assert_called_once_with("u/js320/ALPHA", mode="restore")
+        self.assertEqual(report["board"], "HELLO 8TO1 0.1.0")
+        self.assertEqual([c for c in self.log if c.startswith("SELECT") or c=="OFF"],
+                         [c for i in range(1,9) for c in (f"SELECT {i} {i} 0","OFF")])
+        for s, p in report["slots"].items():
+            self.assertEqual((p["status"],p["seq"],p["serial"],p["count"]), ("OK",int(s),"ALPHA",200000))
+            self.assertAlmostEqual(np.load(folder/p["waveform"],allow_pickle=False)[0],3+int(s)/100,places=5)
+
+    def test_8to1_sparse_single_output(self):
+        self.bench.cfg.update(board="8TO1 0.1.0", serials={"P6":"ALPHA", "A":"", "B":""})
+        code, report, _ = self.measure([8,1,5], "voltage")
+        self.assertEqual(code, 0)
+        self.assertEqual([e["target"] for e in report["events"]], ["1 1 0","2 5 0","3 8 0"])
+        self.assertTrue(all(p["status"]=="HOLD" for p in report["slots"].values()))
+
+    def test_8to1_mixed_settings_refused_before_dial(self):
+        with patch.object(m.socket, "create_connection") as net:
+            for serials in ({"A":"ALPHA"}, {"P6":""}, {"P6":"ALPHA","B":"BETA"}):
+                with self.assertRaises(ValueError):
+                    m.execute(dict(self.bench.cfg, board="8TO1 0.1.0", serials=serials),
+                              "voltage",[1],9,self.out)
+            net.assert_not_called()
+
+    def test_8to1_rejects_dual_firmware_before_select(self):
+        self.bench.cfg.update(board="8TO1 0.1.0",serials={"P6":"ALPHA"})
+        send = self.bench.sendall
+        def wrong_board(data):
+            send(data)
+            if data == b"HELLO\n":
+                self.bench.reply = b"HELLO 2EN 0.1.1\n"
+        with patch.object(self.bench,"sendall",side_effect=wrong_board):
+            code,report,_ = self.measure([5])
+        self.assertEqual((code,self.log,report["events"]), (1,["HELLO"],[]))
+        self.assertEqual(report["slots"]["5"]["status"],"HOLD")
+
+    def test_rf_without_board_or_meter(self):
+        self.bench.cfg = {k:v for k,v in self.bench.cfg.items() if k not in ("switch_ip", "serials", "board")}
+        code, report, _ = self.measure((8,2), "rf")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.log, ["prepare RF1.2","measure RF1.2","prepare RF1.8","measure RF1.8"])
+        self.assertTrue(all(p["status"] == "HOLD" and p["rf_state"] == "RUN_PASS"
+                            for p in report["slots"].values()))
+        preview = json.loads((next(self.out.iterdir())/"handoff.json").read_text(encoding="utf8"))
+        self.assertEqual(preview["hold_mask"], 130)
+        self.assertTrue(preview["preview_only"])
+        self.assertEqual(preview["ccl1_preview"]["RESULT"].split()[-4:], ["82","00","82","00"])
 
     def test_bad_profile_no_select(self):
         self.bench.fail = "board"

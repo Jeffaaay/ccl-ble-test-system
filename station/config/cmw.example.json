@@ -1,0 +1,13 @@
+{
+  "enabled": false,
+  "host": "",
+  "port": null,
+  "idn": "",
+  "instance": null,
+  "channel": "",
+  "field": "",
+  "trigger_s": null,
+  "routes": {
+    "1": {"connector": "", "converter": "", "attenuation_db": null}
+  }
+}

@@ -72,66 +72,96 @@ class WorkflowTest(unittest.TestCase):
                 self.assertEqual(reply.hold, 0x80)
                 self.assertEqual(self.bench.sent, [])
 
-    def test_m1_reverse_arrival_order_and_holes_never_shift_a_field(self):
-        # SimBench returns the B capture before the A capture in each pair.
-        with patch.object(self.bench, "pair", wraps=self.bench.pair) as pair:
+    def test_m1_selects_and_disconnects_each_slot_before_the_next(self):
+        bench = self.bench
+        selections = []
+        capture = bench.capture
+        measure = bench.measure
+
+        def observe_capture(slot, attempt, port):
+            selections.append(bench.board.slots)
+            return capture(slot, attempt, port)
+
+        def observe_measure(slot):
+            self.assertEqual(bench.board.slots, ())
+            sample = measure(slot)
+            self.assertEqual(bench.board.slots, ())
+            return sample
+
+        with patch.object(bench, "capture", observe_capture), patch.object(bench, "measure", observe_measure):
+            rows, _ = self.batch(1)
+        self.assertEqual(selections, [(1,), (2,), (3,), (4,), (5,), (6,), (7,), (8,)])
+        self.assertEqual(bench.now_ms, 8 * self.cfg["station1"]["voltage_window_ms"])
+        self.assertEqual(len({p["values"]["wave_v"] for p in rows.values()}), 8)
+
+    def test_m1_disconnected_after_capture_error(self):
+        with patch.object(self.bench, "capture", side_effect=OSError):
+            with self.assertRaises(OSError):
+                self.batch(1, 0x81)
+        self.assertEqual(self.bench.board.slots, ())
+        self.assertEqual(self.bench.sent, [])
+
+    def test_m1_sequential_capture_with_holes_preserves_slot_fields(self):
+        with patch.object(self.bench, "measure", wraps=self.bench.measure) as measure:
             rows, reply = self.batch(1, 0x95)
-        self.assertEqual(pair.call_args_list, [call((1, 5)), call((3,)), call((8,))])
+        self.assertEqual(measure.call_args_list, [call(1), call(3), call(5), call(8)])
         self.assertEqual(list(rows), [1, 3, 5, 8])
         self.assertEqual((reply.hold, reply.ng), (0, 0))
         self.assertEqual(
             self.bench.sent,
             [(s, field_packet(f"0000000abc{s:02x}")) for s in (1, 3, 5, 8)],
         )
-        for slot, row in rows.items():
+        for step, (slot, row) in enumerate(rows.items(), 1):
             values = row["values"]
             self.assertEqual(row["code"], self.bench.tag(slot))
-            self.assertEqual(values["serial"], self.cfg["station1"]["js_serials"][int(slot > 4)])
+            self.assertEqual(values["serial"], self.cfg["station1"]["js_serials"][0])
+            self.assertEqual(values["step"], step)
+            self.assertEqual(row["attempts"][0]["port"], self.cfg["station1"]["ports"][slot - 1])
             self.assertEqual(values["min_v"], min(values["wave_v"]))
             self.assertEqual(values["qr"], values["reread"])
             self.assertEqual(values["sent_code"], row["code"])
 
     def test_m1_duplicate_or_missing_capture_aborts_before_printing(self):
-        a, b = self.bench.pair((1, 5))
-        for captures in ([a, a], [b], [a, b, b]):
-            with self.subTest(slots=[s.slot for s in captures]):
-                with patch.object(self.bench, "pair", return_value=captures):
+        a = self.bench.measure(1)
+        for response in (a, None, [a]):
+            with self.subTest(response=response):
+                with patch.object(self.bench, "measure", side_effect=[a, response]):
                     with self.assertRaises(ValueError):
                         self.batch(1, 0x11)
                 self.assertEqual(self.bench.sent, [])
 
     def test_m1_bad_binding_data_or_timing_never_prints(self):
-        a = self.bench.pair((1,))[0]
-        b = self.bench.pair((5,))[0]
+        a = self.bench.measure(1)
+        b = self.bench.measure(5)
         for change in (
             {"cycle": self.cycle - 1}, {"attempt": 2}, {"port": b.port},
-            {"js_serial": b.js_serial}, {"wave_v": ()}, {"wave_v": (False,)},
+            {"js_serial": "OTHER-JS"}, {"wave_v": ()}, {"wave_v": (False,)},
             {"wave_v": (float("nan"),)}, {"elapsed_ms": -1}, {"elapsed_ms": float("nan")},
             {"powers": (-12.0, -12.0)}, {"powers": (-12.0, -12.0, float("inf"))},
             {"corrected_payloads": a.corrected_payloads[:2]},
             {"corrected_payloads": a.corrected_payloads[:2] + b.corrected_payloads[2:]},
         ):
             with self.subTest(change=change):
-                with patch.object(self.bench, "pair", return_value=[replace(a, **change)]):
+                with patch.object(self.bench, "measure", return_value=replace(a, **change)):
                     _, reply = self.batch(1, 1)
                 self.assertEqual((reply.hold, reply.ng), (1, 0))
                 self.assertEqual(self.bench.sent, [])
 
     def test_m1_unusable_waveforms_block_print_even_if_rf_passes(self):
-        sample = self.bench.pair((1,))[0]
+        sample = self.bench.measure(1)
         for wave in (
             (3.2,), (3.2, 3.1), (3.2,) * 48, (0.0,) * 48,
             (3.2, 0.0, 3.2), (3.2, -0.1, 3.2),
         ):
             with self.subTest(wave=wave):
-                with patch.object(self.bench, "pair", return_value=[replace(sample, wave_v=wave)]):
+                with patch.object(self.bench, "measure", return_value=replace(sample, wave_v=wave)):
                     _, reply = self.batch(1, 1)
                 self.assertEqual((reply.hold, reply.ng), (1, 0))
                 self.assertEqual(self.bench.sent, [])
 
     def test_m1_retry_preserves_first_voltage_and_verifies_only_after_sending(self):
         self.bench = SimBench(self.cycle, self.cfg, "mixed")
-        first_wave = self.bench.pair((2,))[0].wave_v
+        first_wave = self.bench.measure(2).wave_v
         with patch.object(self.bench, "retest", wraps=self.bench.retest) as retest:
             rows, reply = self.batch(1, 0x06)
         self.assertEqual(retest.call_args_list, [call(2, 2), call(3, 2)])

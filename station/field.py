@@ -1,8 +1,12 @@
 """Portable field utility. No hardware access on startup or self-test."""
 from ipaddress import IPv4Address
+import argparse
+import json
 import os
 from pathlib import Path
 import sys
+import threading
+import webbrowser
 
 import numpy as np
 from ccl import m1_live, cmp180_live, m23_live
@@ -10,12 +14,13 @@ from ccl.cmp180_analysis import parse_power, parse_payload, parse_modulation, ju
 from ccl.meters import parse_scan, judge_power
 from tools.js320 import js320_test
 
-VERSION = "0.2.2"
+VERSION = "0.2.3"
 BANNER = f"CCL 三机现场联调 {VERSION}    只采集和记录，不发送 PLC 指令"
-HELP = """CCL-Field.exe [--self-test | js | m1 | cmp | hp | cmw] [参数]
+HELP = """CCL-Field.exe [--self-test | js | m1 | cmp | hp | cmw | ui | history | panel | followup] [参数]
 不带参数启动中文菜单。子命令后面加 --help 查看用法。
 js 直连 JS320    m1 切换板及一号机联测    cmp 独立 CMP180
-hp 二号机电池仪    cmw 三号机手动、回放或现场适配器"""
+hp 二号机电池仪    cmw 三号机 SCPI、手动、回放或现场适配器
+ui 三机模拟    history 查看现场结果    panel 单机现场工作台    followup 一号机单片复核"""
 
 
 def offline():
@@ -60,26 +65,128 @@ def confirm(prompt, word):
         raise ValueError("已取消操作")
 
 
+def browser(command, argv):
+    from ccl.web import Console, FieldConsole
+    from ccl.station import Station
+    from ccl.live_panel import LiveHandler, Panel
+
+    parser = argparse.ArgumentParser(prog=command, allow_abbrev=False)
+    parser.add_argument("--port", type=int, default=0)
+    parser.add_argument("--no-open", action="store_true")
+    if command == "panel":
+        parser.add_argument("--machine", type=int, choices=[1,2,3], required=True)
+        parser.add_argument("--mode", choices=["voltage","rf","combined"], help="仅一号机")
+    options = parser.parse_args(argv)
+    path, panel = "/", None
+    if command == "ui":
+        server = Console({n: Station(Path("data/demo"),n) for n in (1,2,3)}, options.port)
+        title = "离线模拟"
+    elif command == "history":
+        server = FieldConsole(Path("Results"), options.port)
+        title = "本机现场记录（只读）"
+    else:
+        if bool(options.mode) != (options.machine == 1):
+            parser.error("仅一号机必须指定 --mode")
+        panel = Panel(Path.cwd(), options.machine, options.mode)
+        title = f"{panel.machine} 号机 · {panel.title}"
+        print(title, panel.recipe)
+        print("网页每次启动均会访问仪器。保持独占，核实接线、端口、配方及仪器预设。")
+        if options.machine == 1:
+            if options.mode != "rf":
+                print("仅用于已确认的 8TO1 或 2EN 板，连接会全关。自行飞线的板请勿运行。")
+            if options.mode != "voltage":
+                print("每批会初始化并复位专用 CMP180。")
+        elif options.machine == 2:
+            print("须确认 ASCII SCPI、多路 R+V、总线触发、关闭广播。")
+        else:
+            print("须确认 CMW100 SCPI 服务和已标定的端口。将重新配置并触发测量。")
+        confirm("核对完成，允许本机网页控制上述仪器", "START")
+        server = FieldConsole(panel.results, options.port, handler=LiveHandler)
+        server.panel = panel
+        server.operation_lock = threading.Lock()
+        path = "/field"
+    with server:
+        url = f"http://{server.address}{path}"
+        print(f"{title} {url}    Ctrl+C 退出", flush=True)
+        if not options.no_open:
+            webbrowser.open(url)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            if panel and panel.worker:
+                panel.stop.set()
+                panel.worker.join()
+    return 0
+
+
+def setup_selector():
+    """Bind a fresh kit to one USB serial. Never issue a SELECT or modify a configured station."""
+    path = Path("settings.json")
+    original = path.read_bytes()
+    cfg = json.loads(original.decode("utf-8-sig"))
+    if (cfg.get("board") != "未核实" or cfg.get("switch_ip") or
+            any(cfg.get("serials", {}).values()) or path.with_suffix(".initial.json").exists()):
+        raise ValueError("已有切换板设置或备份。已保留原文件，请人工核对。")
+    print("只适用于 U18/U19 共用 PA3 的八选一板，P6 接一台 JS320。")
+    host = str(IPv4Address(ask("八选一板 IP", "192.168.8.180")))
+    confirm("已确认实板和烧录版本，允许连接并全关，检查 USB 序列号", "OK")
+    cfg.update(board=m1_live.EIGHT_TO_ONE, switch_ip=host)
+    if m1_live.execute(cfg, "probe", [], 1, Path("Results/m1")):
+        raise ValueError("未确认 8TO1 固件和空闲状态，未保存设置")
+    with m1_live.js.Driver() as driver:
+        devices = m1_live.select_devices(driver.device_paths(), [])
+    if len(devices) != 1:
+        raise ValueError("请仅连接实际接到 P6 的那一台 JS320，或手工配置序列号")
+    cfg["serials"] = {"P6":devices[0].serial, "A":"", "B":""}
+    m1_live.validate(cfg, list(range(1,9)), "voltage")
+    confirm(f"请核对 P6 所接的 JS320 序列号 {devices[0].serial}，确认写入 settings.json", "SAVE")
+    if original != path.read_bytes():
+        raise ValueError("设置已变化，取消保存")
+    with path.with_suffix(".initial.json").open("xb") as backup:
+        backup.write(original)
+    temp = path.with_suffix(".local.json")
+    with temp.open("x", encoding="utf8") as out:
+        json.dump(cfg, out, ensure_ascii=False, indent=2)
+    temp.replace(path)
+    print("设置已保存。本次未选通。完成空载检查并核对参考信号后，选 3 逐槽测试。")
+    return 0
+
+
 def menu():
     print(BANNER)
     print("""  0   离线自检
   1   JS320 直连 USB，采集 200 ms
-  2   2EN 切换板通信检查，连接时全关，核对身份和状态
+  2   8TO1 / 2EN 切换板通信检查，连接时全关，核对身份和状态
   3   切换板 + JS320，按槽位测电压
   4   CMP180 单口测试，会复位仪器，使用 默认限值
   5   一号机联测，会复位 CMP180，逐片切换
   6   二号机 HP3561-12H 八路采集
   7   三号机 CMW100 手动录入实测结果
+  8   三机离线模拟网页，不连接仪器
+  9   现场工作台网页，选择本机设备后启动
+  10  查看现场记录，只读
+  11  首次设置八选一板，检查固件、绑定一台 JS320
   回车退出""")
     pick = input("选择一项 > ").strip()
     if not pick:
         return 0
     if pick == "0":
         return offline()
+    if pick == "11":
+        return setup_selector()
+    if pick in ("8", "10"):
+        return browser("ui" if pick == "8" else "history", [])
+    if pick == "9":
+        machine = ask("当前机号 1、2 或 3")
+        args = ["--machine", machine]
+        if machine == "1":
+            choice = ask("1 仅 CMP180 射频（不需要板）  2 切换板电压  3 切换板联测")
+            args.extend(["--mode", {"1":"rf","2":"voltage","3":"combined"}[choice]])
+        return browser("panel", args)
     if pick == "1":
         return dispatch(["js"])
     if pick in ("2","3","5"):
-        print("连接会关断切换板的两组输出，须独占测试台。")
+        print("连接会关断切换板，须独占测试台。自行飞线的板请勿运行。")
         mode = {"2":"probe", "3":"voltage", "5":"combined"}[pick]
         if not Path("settings.json").is_file():
             raise ValueError("请先将 settings.example.json 复制为 settings.json，再填写现场参数")
@@ -87,7 +194,7 @@ def menu():
         print(f"配置文件 settings.json  板型 {cfg.get('board')}  地址 {cfg.get('switch_ip')}")
         slots = []
         if pick != "2":
-            slots = [int(i) for i in ask("实际接好的槽位，用空格分隔，如 1 5").split()]
+            slots = [int(i) for i in ask("实际接好的槽位，空格分隔。八选一可选 1 至 8，2EN 单台限已接组").split()]
             print("仪器序列号", cfg["serials"])
         m1_live.validate(cfg, slots, mode)
         cycle = int(ask("本次批号，正整数"))
@@ -142,6 +249,11 @@ def dispatch(argv):
     if argv == ["--self-test"]:
         return offline()
     name, args = argv[0], argv[1:]
+    if name in ("ui", "history", "panel"):
+        return browser(name, args)
+    if name == "followup":
+        from ccl.m1_followup import main as followup
+        return followup(args)
     if name == "m1":
         return m1_live.main(["--out","Results/m1",*args])
     if name == "cmp":

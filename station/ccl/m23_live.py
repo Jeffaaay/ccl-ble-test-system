@@ -14,10 +14,11 @@ import sys
 from time import monotonic
 from uuid import uuid4
 
+from .hp_codes import read_cells
 from .meters import judge_battery, judge_power, parse_scan
 from .model import Piece
-from .plc import Frame, Kind
-from .workflow import check_unique, result_for, valid_code
+from .plc import Frame, Kind, handshake_preview
+from .workflow import apply_cell_codes, check_unique, result_for, valid_code
 
 
 MAX_RAW = 65536
@@ -54,9 +55,15 @@ def _copy_input(path, dest, limit=MAX_RAW):
     return raw
 
 
-def _hp_capture(args, folder, report):
+def _check_hp_stop(stop):
+    if stop is not None and stop.is_set():
+        raise InterruptedError("已停止本批电检，请确认仪表空闲后再开始新批次")
+
+
+def _hp_capture(args, folder, report, *, stop=None):
     """A fresh TCP session per batch. No retry or FETCH of an older result."""
     response = folder / "hp.raw"
+    _check_hp_stop(stop)
     if args.replay:
         return _copy_input(args.replay, response)
     buf = bytearray()
@@ -73,21 +80,26 @@ def _hp_capture(args, folder, report):
             (folder / "pretrigger.raw").write_bytes(pending)
             raise ValueError("触发前已有数据或连接关闭，请检查广播模式与协议")
         sock.settimeout(args.timeout)
+        _check_hp_stop(stop)
         (folder / "trigger.raw").write_bytes(TRIGGER)
         start = monotonic()
         sock.sendall(TRIGGER)
         complete_at = None
         try:
             while True:
+                _check_hp_stop(stop)
                 # Read past the eighth terminator briefly to catch extra channels.
                 end = start + args.timeout if complete_at is None else complete_at + 0.1
                 remaining = end - monotonic()
                 if remaining <= 0:
                     break
-                sock.settimeout(remaining)
+                poll = stop is not None and remaining > 0.1
+                sock.settimeout(0.1 if poll else remaining)
                 try:
                     chunk = sock.recv(4096)
                 except TimeoutError:
+                    if poll:
+                        continue
                     break
                 if not chunk:
                     break
@@ -102,13 +114,19 @@ def _hp_capture(args, folder, report):
                         raise TimeoutError("八行回包超过时限")
         finally:
             response.write_bytes(buf)
+        _check_hp_stop(stop)
         if complete_at is None:
             report["errors"].append(f"超时或提前断开，仅收到 {buf.count(10)} 个 LF")
     return bytes(buf)
 
 
-def _battery(args, folder, report, pieces):
-    raw = _hp_capture(args, folder, report)
+def _battery(args, folder, report, pieces, *, stop=None):
+    active = {s: p for s, p in pieces.items() if s not in args.empty}
+    if args.qr_file:
+        codes = _json(_copy_input(args.qr_file, folder / "codes.json"))
+        count, rows = read_cells(args.cycle, active, codes)
+        report["cells_per_slot"] = count
+    raw = _hp_capture(args, folder, report, stop=stop)
     errors = report["errors"]
     if raw.count(b"\n") != 8 or not raw.endswith(b"\n"):
         errors.append("须收齐八行且每行以 LF 或 CRLF 结束，拒绝截断或额外数据")
@@ -146,9 +164,21 @@ def _battery(args, folder, report, pieces):
         else:
             status = judge_battery(p.values["volts"], p.values["ohms"],
                                    *args.voltage, args.resistance_lt)
-            p.values["electrical"] = status
             p.decide(status, {"OK": "电检合格", "NG": "电压或电阻越限",
                               "HOLD": "读数无效，核查调零或接触"}[status])
+        if p.slot in active:
+            p.values["electrical"] = p.status
+
+    frame = Frame(Kind.START, 2, args.cycle, sum(1 << (s - 1) for s in active))
+    result = result_for(frame, {"slots": [asdict(p) for p in active.values()]})
+    report["electrical_preview"] = {
+        "preview_only": True, "active_mask": frame.mask,
+        "ccl1_preview": handshake_preview(result),
+        "ng_mask": result.ng, "hold_mask": result.hold,
+        "would_mark": [s for s, p in active.items() if p.status == "NG"],
+    }
+    if args.qr_file:
+        apply_cell_codes(active, rows, count)
 
 
 def _interpreter(executable):
@@ -238,7 +268,30 @@ def _bind_codes(args, folder, pieces):
               "slots": {str(slot): p.code for slot, p in pieces.items()}})
 
 
-def _power(args, folder, report, pieces):
+def load_cmw(args):
+    from .cmw_live import load_profile
+    profile = load_profile(args.scpi_profile)
+    for key in ("channel", "field"):
+        expected = getattr(profile, key)
+        if getattr(args, key) not in (None, expected):
+            raise ValueError(f"CMW100 {key} 与配方不一致")
+        setattr(args, key, expected)
+    ports = {port for slot, port in enumerate(args.ports, 1) if slot not in args.empty}
+    if not ports <= profile.routes.keys():
+        raise ValueError("CMW100 配方缺少所选射频口")
+    if profile.trigger_s >= args.timeout:
+        raise ValueError("CMW100 触发时限须小于单槽通信时限")
+    if args.power and any(profile.routes[p].attenuation_db and
+                          args.correction_db[0 if len(args.ports) == 1 else p - 1] for p in ports):
+        raise ValueError("仪器已补偿，软件修正量必须为 0")
+    return profile
+
+
+def _power(args, folder, report, pieces, *, stop=None):
+    profile = load_cmw(args) if args.scpi_profile else None
+    live = bool(profile or args.adapter)
+    if profile:
+        report["config"].update(channel=args.channel, field=args.field)
     rows = {}
     if args.replay:
         readings = _json(_copy_input(args.replay, folder / "source.json", 16 * MAX_RAW))
@@ -252,18 +305,23 @@ def _power(args, folder, report, pieces):
     _bind_codes(args, folder, pieces)
     captured = []
     for slot, p in pieces.items():
+        if stop is not None and stop.is_set():
+            raise InterruptedError("已停止，取消后续槽位")
         port = p.values["port"]
         req = {"request_id": uuid4().hex, "cycle": args.cycle, "slot": slot,
                "port": port, "channel": args.channel, "field": args.field}
         start = monotonic()
         try:
-            if args.adapter:
+            if profile:
+                from .cmw_live import measure
+                row = measure(profile, req, folder, args.timeout)
+            elif args.adapter:
                 row = _adapter(args.adapter, req, folder, args.timeout, args.python)
             elif args.manual:
                 row = _manual(req, args.compensated)
             else:
                 row = rows.get(slot)
-            _validate_reading(row, req, bool(args.adapter))
+            _validate_reading(row, req, live)
             p.values["acquisition"] = row["status"]
             if row["status"] != "OK":
                 p.decide("HOLD", f"无有效信号：{row['status']}")
@@ -286,12 +344,12 @@ def _power(args, folder, report, pieces):
                     p.decide(status, "功率合格" if status == "OK" else "功率越限")
             captured.append(row)
             _save(folder / "readings.json", captured)
-            if row["status"] in ("TIMEOUT", "ERROR") and args.adapter:
+            if row["status"] in ("TIMEOUT", "ERROR") and live:
                 break
         except (OSError, ValueError, OverflowError, subprocess.TimeoutExpired, EOFError) as exc:
             p.decide("HOLD", str(exc) or "读取失败")
             report["errors"].append(f"槽 {slot}：{p.reason}")
-            if args.adapter or isinstance(exc, EOFError):
+            if live or isinstance(exc, EOFError):
                 break  # Lost correlation. Do not issue another command or retry automatically.
         finally:
             if not args.replay:
@@ -321,14 +379,18 @@ def _arguments(argv):
     hp.add_argument("--confirm-scpi", action="store_true", help="已确认多路 RV、空闲、ASCII SCPI")
     hp.add_argument("--channels", type=_mapping, default=list(range(1, 9)))
     hp.add_argument("--empty", type=_mapping, default=[], help="已知空槽，仍要求仪器返回八行")
+    hp.add_argument("--qr-file", type=Path, help="按批次和原槽位绑定每槽 1 或 2 个电芯码")
     hp.add_argument("--voltage", type=float, nargs=2)
     hp.add_argument("--resistance-lt", type=float)
     cmw = modes.add_parser("cmw", parents=[common], allow_abbrev=False, help="CMW100 单口或八口")
     source = cmw.add_mutually_exclusive_group(required=True)
     source.add_argument("--adapter", type=Path, help="受信任的现场 .py 或 .exe 读取程序")
+    source.add_argument("--scpi-profile", type=Path, help="已核实的 CMW100 SCPI 配方")
     source.add_argument("--manual", action="store_true")
     source.add_argument("--replay", type=Path)
     cmw.add_argument("--python", type=Path, help="现场 .py 适配器的 Python 解释器路径")
+    cmw.add_argument("--confirm-scpi", action="store_true", help="确认 CMW100 空闲、独占并允许配置及触发")
+    cmw.add_argument("--empty", type=_mapping, default=[], help="八口模式跳过的空槽号，逗号分隔")
     cmw.add_argument("--ports", type=_mapping, default=list(range(1, 9)))
     cmw.add_argument("--slot", type=int, help="单口时指定原槽位，默认等于端口")
     cmw.add_argument("--qr-file", type=Path)
@@ -357,13 +419,18 @@ def _arguments(argv):
             parser.error("--ports 须为一个或八个不同的 1–8 端口号，逗号分隔")
         if a.slot is not None and (len(a.ports) != 1 or not 1 <= a.slot <= 8):
             parser.error("--slot 仅适用于单口测试")
+        if a.empty and (len(a.ports) != 8 or len(set(a.empty)) != len(a.empty)
+                        or not set(a.empty) < set(range(1, 9))):
+            parser.error("--empty 仅适用于八口，至少保留一个有料槽")
+        if bool(a.scpi_profile) != a.confirm_scpi:
+            parser.error("CMW100 内置采集须同时给 --scpi-profile 与 --confirm-scpi")
         if a.adapter and a.adapter.suffix.lower() not in (".py", ".exe"):
             parser.error("只接受本机 .py 或 .exe")
         if a.python and (not a.adapter or a.adapter.suffix.lower() != ".py"):
             parser.error("--python 仅适用于 .py 现场程序")
         if a.compensated and not a.manual:
             parser.error("--compensated 只适用于人工抄录")
-        if a.manual or a.power:
+        if a.manual or (a.power and not a.scpi_profile):
             if not valid_code(a.channel) or not valid_code(a.field):
                 parser.error("人工抄录或判定须明确 --channel 和 --field")
         if a.power or a.correction_db:
@@ -374,17 +441,19 @@ def _arguments(argv):
     return a
 
 
-def main(argv=None):
+def main(argv=None, *, stop=None, folder=None):
     args = _arguments(argv)
     hp = args.device == "hp"
     machine = 2 if hp else 3
-    source = "REPLAY" if args.replay else "HP_TCP" if hp else "MANUAL" if args.manual else "ADAPTER"
+    source = ("REPLAY" if args.replay else "HP_TCP" if hp else "MANUAL" if args.manual
+              else "CMW_SCPI" if args.scpi_profile else "ADAPTER")
     mapping = args.channels if hp else args.ports
     slots = [args.slot or mapping[0]] if len(mapping) == 1 else list(range(1, 9))
-    pieces = {s: Piece(s, values={"channel" if hp else "port": n}) for s,n in zip(slots, mapping)}
-    active = {s:p for s,p in pieces.items() if not hp or s not in args.empty}
+    pieces = {s: Piece(s, values={"channel" if hp else "port": n}) for s,n in zip(slots, mapping)
+              if hp or s not in args.empty}
+    active = {s:p for s,p in pieces.items() if s not in args.empty}
     frame = Frame(Kind.START, machine, args.cycle, sum(1 << (s - 1) for s in active))
-    folder = args.out / f"M{machine}-{args.cycle}-{source}-{uuid4().hex[:12]}"
+    folder = folder or args.out / f"M{machine}-{args.cycle}-{source}-{uuid4().hex[:12]}"
     folder.mkdir(parents=True)
     start = monotonic()
     report = {"machine": machine, "cycle": args.cycle, "source": source,
@@ -392,8 +461,13 @@ def main(argv=None):
               "config": {k:str(v) if isinstance(v, (Path, IPv4Address)) else v
                          for k,v in vars(args).items()}}
     try:
-        (_battery if hp else _power)(args, folder, report, pieces)
+        if stop is not None and stop.is_set():
+            raise InterruptedError("启动已取消")
+        (_battery if hp else _power)(args, folder, report, pieces, stop=stop)
+        if stop is not None and stop.is_set():
+            raise InterruptedError("本批已停止")
     except (OSError, ValueError, OverflowError, KeyboardInterrupt, EOFError) as exc:
+        report.pop("electrical_preview", None)
         report["errors"].append(f"{type(exc).__name__} {exc}" if str(exc) else "操作中断或输入结束")
         for p in pieces.values():
             p.decide("HOLD", "本批异常，检查错误记录")
@@ -401,6 +475,7 @@ def main(argv=None):
     result = result_for(frame, {"slots": [asdict(p) for p in active.values()]})
     ng = [p for p in active.values() if p.status == "NG"]
     handoff = {"preview_only": True, "source": source, "machine": machine, "cycle": args.cycle,
+               "ccl1_preview": handshake_preview(result),
                "active_mask": frame.mask, "ng_mask": result.ng, "hold_mask": result.hold,
                "would_mark": [p.slot for p in ng],
                "label_preview": [{"slot": p.slot, "code": p.code or None, "reason": p.reason}

@@ -2,6 +2,16 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#ifdef CCL_BOARD_8TO1
+#define BOARD_VERSION "8TO1 0.1.0"
+static inline bool board_valid_route(uint8_t a, uint8_t b)
+{
+    return a >= 1 && a <= 8 && b == 0;
+}
+#else
+#define BOARD_VERSION "2EN 0.1.1"
+#endif
+
 void board_init(void);
 void board_start_net(void);
 void board_finish_reset(void);

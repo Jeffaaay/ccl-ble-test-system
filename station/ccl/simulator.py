@@ -36,20 +36,21 @@ class SimBench:
             self.cycle, slot, attempt, port, () if expired else (payload,) * 3,
             () if expired else (round(power, 2), round(power + .2, 2), round(power - .2, 2)),
             self.s["rf_timeout_ms"] + 1 if expired else 305 + 4 * slot,
-            self.s["js_serials"][int(slot > 4)] if attempt == 1 else "",
+            self.s["js_serials"][0] if attempt == 1 else "",
             wave if attempt == 1 else (),
         )
 
-    def pair(self, positions: tuple[int, ...]) -> list[Capture]:
+    def measure(self, slot: int) -> Capture:
         self.seq += 1
         try:
-            selected = self.board.select(self.seq, positions, self.now_ms)
-            captures = [self.capture(n, 1, self.s["ports"][n - 1]) for n in reversed(selected)]
+            if self.board.select(self.seq, (slot,), self.now_ms) != (slot,):
+                raise ValueError("选路与槽位不符")
+            sample = self.capture(slot, 1, self.s["ports"][slot - 1])
             self.now_ms += self.s["voltage_window_ms"]
             self.board.tick(self.now_ms)
-            if self.board.slots != positions:
+            if self.board.slots != (slot,):
                 raise TimeoutError("采集期间选路失效")
-            return captures
+            return sample
         finally:
             self.board.off()
 
@@ -79,10 +80,12 @@ class SimBench:
             lines.append(f"{ohms:+.5E},{volts:+.5E},{channel:02d}\r\n")
         return "".join(lines).encode("ascii")
 
-    def read_cells(self, slot: int) -> tuple[str, str]:
+    def read_cells(self, slot: int) -> tuple[str, ...]:
+        count = self.config["station2"].get("cells_per_slot", 2)
+        codes = ["BX1-" + label + "-" + self.tag(slot) for label in "AB"[:count]]
         if self.case == "mixed" and slot == 7:
-            return "BX1-A-" + self.tag(slot), ""
-        return "BX1-A-" + self.tag(slot), "BX1-B-" + self.tag(slot)
+            codes[-1] = ""
+        return tuple(codes)
 
     def read_power(self, slot: int, port: int) -> float:
         if self.case == "timeout" and slot == 3:

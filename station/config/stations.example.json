@@ -1,0 +1,15 @@
+{
+  "hp": {
+    "host": "",
+    "port": null,
+    "channels": [1,2,3,4,5,6,7,8],
+    "cells_per_slot": null,
+    "voltage": null,
+    "resistance_lt": null
+  },
+  "cmw": {
+    "ports": [1,2,3,4,5,6,7,8],
+    "power": null,
+    "correction_db": null
+  }
+}

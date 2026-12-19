@@ -22,6 +22,8 @@ class Selector(FakeSocket):
     """Only B6 is connected. Status tracks whether this path is enabled."""
 
     selected = False
+    board = "2EN 0.1.1"
+    target = "1 0 6"
 
     def __enter__(self):
         return self
@@ -33,12 +35,12 @@ class Selector(FakeSocket):
         command = data.decode("ascii").removesuffix("\n")
         self.commands.append(command)
         if command == "HELLO":
-            reply = "HELLO 2EN 0.1.1"
+            reply = "HELLO " + self.board
         elif command == "STATUS":
-            reply = "STATUS READY 1 0 6" if self.selected else "STATUS IDLE 0 0 0"
-        elif command == "SELECT 1 0 6" and not self.selected:
+            reply = "STATUS READY " + self.target if self.selected else "STATUS IDLE 0 0 0"
+        elif command == "SELECT " + self.target and not self.selected:
             self.selected = True
-            reply = "READY 1 0 6"
+            reply = "READY " + self.target
         elif command == "OFF":
             self.selected = False
             reply = "OFF"
@@ -118,11 +120,14 @@ class MeasuringSocket(FakeSocket):
 
 
 class SlotSixIntegration(unittest.TestCase):
-    def execute_slot(self, captures):
+    def execute_slot(self, captures, *, eight_to_one=False):
         cfg = dict(board="2EN 0.1.1", switch_ip="192.0.2.1", cmp_ip="192.0.2.2",
                    rf_ports={"6": "RF2.6"}, attenuation_db={"6": 7.5},
                    serials={"B": "DEMO-B"}, reference_ma=14.5, resistance_max_ohm=10)
         board, usb = Selector(), VoltageDriver()
+        if eight_to_one:
+            board.board, board.target = "8TO1 0.1.0", "1 6 0"
+            cfg.update(board=board.board, serials={"P6":"DEMO-B"})
         radio = MeasuringSocket(board, usb, captures)
         endpoints = {(cfg["switch_ip"], 5500): board, (cfg["cmp_ip"], 5025): radio}
 
@@ -191,6 +196,7 @@ class SlotSixIntegration(unittest.TestCase):
         self.assertEqual(event["rf"]["state"], "RUN_FAIL")
         self.assertEqual(report["slots"]["6"]["pulse"]["overall"], "PASS")
         self.assertEqual((row["tag_id"], row["status"]), (TAG, "NG"))
+        self.assertEqual(set(report["slots"]["6"]["power_dbm"]), {"37","38","39"})
         self.assertIn("38", row["reason"])
         self.assertIn("nominal_power_dbm", row["reason"])
 

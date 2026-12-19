@@ -2,25 +2,78 @@ import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
+from .field_results import field_history
 from .model import SCENARIOS
 from .station import dump
 
 
-class ConsoleHandler(BaseHTTPRequestHandler):
+class _LocalHandler(BaseHTTPRequestHandler):
+    def log_request(self, code="-", size="-"):
+        # A query may contain a scanned code. Only log the method and result.
+        self.log_message("%s %s", self.command, code)
+
     def reply(self, payload, code=200, html=False):
         data = payload if html else dump(payload).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", ("text/html" if html else "application/json") + "; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
 
     def local(self):
-        return self.headers.get("Host") == self.server.address
+        return self.headers.get_all("Host") == [self.server.address]
+
+
+class FieldHandler(_LocalHandler):
+    """Separate read-only endpoint. Do not inherit simulation methods."""
+    panel_url = None
+
+    def do_GET(self):
+        if not self.local():
+            return self.reply({"error": "仅限本机"}, 403)
+        if self.path == "/":
+            return self.reply(Path(__file__).with_name("field_console.html").read_bytes(), html=True)
+        path, _, query = self.path.partition("?")
+        if path != "/records":
+            return self.reply({}, 404)
+        try:
+            args = parse_qs(query, keep_blank_values=True, strict_parsing=True, max_num_fields=2)
+            if set(args) - {"machine", "cycle"} or any(len(v) != 1 for v in args.values()):
+                raise ValueError
+            machine = int(args["machine"][0])
+            cycle = int(args["cycle"][0]) if "cycle" in args else None
+            if machine not in (1, 2, 3) or cycle is not None and not 1 <= cycle <= 0x7fffffff:
+                raise ValueError
+            # Keep identifiers out of URLs and browser history.
+            raw, = self.headers.get_all("X-CCL-Search", [""])
+            code = unquote(raw, errors="strict")
+            if len(code) > 256 or not code.isprintable():
+                raise ValueError
+        except (KeyError, ValueError):
+            return self.reply({"error": "请检查机号、批号和编号"}, 400)
+        try:
+            data = field_history(self.server.results, machine, cycle, code)
+        except OSError:
+            return self.reply({"error": "无法读取本机记录，请检查结果目录"}, 500)
+        self.reply({**data, "panel": self.panel_url == "/field"})
+
+    def do_POST(self):
+        self.reply({"error": "仅可查看记录"}, 405)
+
+
+class FieldConsole(ThreadingHTTPServer):
+    def __init__(self, results, port=0, handler=FieldHandler):
+        super().__init__(("127.0.0.1", port), handler)
+        self.results = Path(results).absolute()
+        self.address = f"127.0.0.1:{self.server_port}"
+
+
+class ConsoleHandler(_LocalHandler):
 
     def do_GET(self):
         if not self.local():

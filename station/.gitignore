@@ -1,4 +1,5 @@
 settings.json
+settings.initial.json
 *.local.json
 Results/
 data/

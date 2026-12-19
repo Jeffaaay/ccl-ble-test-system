@@ -5,7 +5,14 @@
 
 #define P(n) (1UL << (n))
 #define EN_A P(3)
+#ifdef CCL_BOARD_8TO1
+#define EN_MASK EN_A
+#define ADDR_MASK 7U
+#else
 #define EN_B P(8)
+#define EN_MASK (EN_A | EN_B)
+#define ADDR_MASK 3U
+#endif
 #define NET_RESET P(6)
 #define NET_IRQ P(7)
 #define NET_CS P(9)
@@ -14,7 +21,7 @@ static volatile bool tripped;
 
 static inline void inhibit(void)
 {
-    GPIOA->BSRR = (EN_A | EN_B) << 16;
+    GPIOA->BSRR = EN_MASK << 16;
     __DSB();
 }
 
@@ -61,8 +68,13 @@ void board_init(void)
     inhibit();
     pin(GPIOA, P(4), GPIO_MODE_INPUT, GPIO_NOPULL);
     pin(GPIOB, P(5), GPIO_MODE_INPUT, GPIO_NOPULL);
-    pin(GPIOA, EN_A | EN_B | P(0) | P(1), GPIO_MODE_OUTPUT_PP, GPIO_NOPULL);
+#ifdef CCL_BOARD_8TO1
+    GPIOA->BSRR = ADDR_MASK << 16;
+#endif
+    pin(GPIOA, EN_MASK | ADDR_MASK, GPIO_MODE_OUTPUT_PP, GPIO_NOPULL);
+#ifndef CCL_BOARD_8TO1
     pin(GPIOB, P(0) | P(1), GPIO_MODE_OUTPUT_PP, GPIO_NOPULL);
+#endif
     GPIOB->BSRR = NET_CS | P(12) | (NET_RESET << 16);
     pin(GPIOB, NET_CS | NET_RESET | P(12), GPIO_MODE_OUTPUT_PP, GPIO_NOPULL);
     clock48();
@@ -143,26 +155,39 @@ static bool can_start(void)
 
 static uint32_t address_bits(uint8_t slot)
 {
-    uint32_t value = slot ? ((slot - 1U) & 3U) : 0U;
-    return ((3U ^ value) << 16) | value;
+    uint32_t value = slot ? ((slot - 1U) & ADDR_MASK) : 0U;
+    return ((ADDR_MASK ^ value) << 16) | value;
 }
 
 bool board_address(uint8_t a, uint8_t b)
 {
+#ifdef CCL_BOARD_8TO1
+    if (!board_valid_route(a, b)) { inhibit(); return false; }
+#endif
     if (!can_start()) return false;
     GPIOA->BSRR = address_bits(a);
+#ifndef CCL_BOARD_8TO1
     GPIOB->BSRR = address_bits(b);
+#endif
     return true;
 }
 
 bool board_enable(uint8_t a, uint8_t b)
 {
+#ifdef CCL_BOARD_8TO1
+    if (!board_valid_route(a, b)) { inhibit(); return false; }
+#else
     if ((!a && !b) || a > 4 || (b && (b < 5 || b > 8))) return false;
+#endif
     uint32_t mask = __get_PRIMASK();
     __disable_irq();
     bool ok = can_start();
     if (ok) {
+#ifdef CCL_BOARD_8TO1
+        GPIOA->BSRR = EN_A;
+#else
         GPIOA->BSRR = (a ? EN_A : 0U) | (b ? EN_B : 0U);
+#endif
         __DSB();
         ok = can_start();
     }

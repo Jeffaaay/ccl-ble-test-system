@@ -11,7 +11,6 @@ from .plc import Frame
 
 DEFAULT_PROFILE = Path(__file__).resolve().parents[1] / "config" / "simulation.json"
 SCENARIOS = ("normal", "mixed", "duplicate", "timeout", "wrong_code", "no_ack")
-PAIRS = ((1, 5), (2, 6), (3, 7), (4, 8))
 
 
 def read_profile(path: Path = DEFAULT_PROFILE) -> dict:
@@ -24,6 +23,14 @@ def read_profile(path: Path = DEFAULT_PROFILE) -> dict:
 
 def _number(value):
     return type(value) in (float, int) and math.isfinite(value)
+
+
+def js_serial(station1: dict) -> str:
+    serials = station1["js_serials"]
+    if (not isinstance(serials, list) or len(serials) != 1
+            or not isinstance(serials[0], str) or not serials[0] or serials[0].strip() != serials[0]):
+        raise ValueError("一号机需绑定一台 JS320")
+    return serials[0]
 
 
 def _validate(data: dict) -> dict:
@@ -42,22 +49,22 @@ def _validate(data: dict) -> dict:
     if len(offsets) != 8 or not all(map(_number, offsets)):
         raise ValueError("需八个补偿值")
     s = data["station1"]
-    serials = s["js_serials"]
-    if (not isinstance(serials, list) or len(serials) != 2 or len(set(serials)) != 2
-            or any(not isinstance(v, str) or not v or v.strip() != v for v in serials)):
-        raise ValueError("两台 JS320 必须分别绑定")
+    js_serial(s)
     ports = s["ports"] + [s["retest"], s["verify"]]
     if len(ports) != 10 or len(set(ports)) != 10 or any(
         not re.fullmatch(r"RF[12]\.[1-8]", p) for p in ports
     ):
         raise ValueError("CMP180 端口重复或无效")
-    if any(ports[a-1][:3] == ports[b-1][:3] for a, b in PAIRS):
-        raise ValueError("一对标签不能共用同一射频组")
     for key in ("rf_timeout_ms", "voltage_window_ms"):
         if type(s[key]) is not int or s[key] <= 0:
             raise ValueError(key)
     if type(s["retests"]) is not int or not 0 <= s["retests"] <= 3:
         raise ValueError("复测次数应为 0 到 3")
+    if not isinstance(data["station2"], dict):
+        raise ValueError("二号机仿真配置有误")
+    count = data["station2"].get("cells_per_slot", 2)
+    if type(count) is not int or count not in (1, 2):
+        raise ValueError("二号机每槽需 1 或 2 个电芯码")
     for group, maximum in ((data["station2"]["channels"], 12), (data["station3"]["ports"], 8)):
         if len(group) != 8 or len(set(group)) != 8 or any(type(n) is not int or not 1 <= n <= maximum for n in group):
             raise ValueError("八个槽位必须有独立通道")
@@ -102,12 +109,12 @@ class Verification:
 
 
 class Bench(Protocol):
-    def pair(self, positions: tuple[int, ...]) -> list[Capture]: ...
+    def measure(self, slot: int) -> Capture: ...
     def retest(self, slot: int, attempt: int) -> Capture: ...
     def send_field(self, slot: int, packet: bytes) -> bytes: ...
     def verify(self, slot: int) -> Verification: ...
     def scan_battery(self, slots: list[int]) -> bytes: ...
-    def read_cells(self, slot: int) -> tuple[str, str]: ...
+    def read_cells(self, slot: int) -> tuple[str, ...]: ...
     def read_power(self, slot: int, port: int) -> float: ...
     def read_code(self, slot: int) -> str: ...
 

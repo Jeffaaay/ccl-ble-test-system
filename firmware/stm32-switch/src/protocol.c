@@ -3,8 +3,6 @@
 #include "net5500.h"
 #include <string.h>
 
-#define BOARD_VERSION "2EN 0.1.1"
-
 static Status action(Operation op)
 {
     return exchange((Request){ .op=op });

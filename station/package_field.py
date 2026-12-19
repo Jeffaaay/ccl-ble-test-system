@@ -30,7 +30,7 @@ def verify(exe):
     base = exe.parent
     if "离线自检通过" not in check(exe,["--self-test"]):
         raise RuntimeError("Missing offline test confirmation")
-    for command in ("cmp", "hp", "cmw", "m1", "js"):
+    for command in ("cmp", "hp", "cmw", "m1", "js", "panel", "ui", "history", "followup"):
         check(exe,[command, "--help"])
     check(exe,["m1", "probe", "--config", "settings.json", "--cycle", "1", "--confirm-wiring"],2)
     if (base/"Results").exists():
@@ -53,13 +53,13 @@ def verify(exe):
         info = json.loads(path.read_text(encoding="utf8"))
         if len(info["slots"]) != size or any(p["status"] != "OK" for p in info["slots"]):
             raise RuntimeError(f"Replay verification failure M{machine}")
-    print("Extracted ZIP passed offline checks: algorithms, invalid profile, USB, HP8, CMW replay, 5 command menus.")
+    print("Extracted ZIP passed offline checks: algorithms, invalid profile, USB, HP8, CMW replay, 9 commands.")
 
 
 def build():
     OUT.mkdir(exist_ok=True)
     config = json.loads((ROOT/"settings.example.json").read_text(encoding="utf-8-sig"))
-    safe = dict(board="未核实", switch_ip="", serials={"A":"","B":""}, reference_ma=14.5,
+    safe = dict(board="未核实", switch_ip="", serials={"P6":"","A":"","B":""}, reference_ma=14.5,
                 resistance_max_ohm=10, cmp_ip="", cmp_port=5025, trigger_s=.4, tested_ids_db="",
                 rf_ports={str(i):"" for i in range(1,9)}, attenuation_db={str(i):None for i in range(1,9)},
                 limits=dict(nominal_power_dbm=[-17,-9], peak_power_dbm=[-17,-9], freq_accuracy_khz=[-150,150],
@@ -74,13 +74,17 @@ def build():
             (src/path/"__init__.py").touch()
         for name in ["bench/switch_test.py","js320/js320_test.py","js320/voltage_plot.py"]:
             copyfile(USB/name,src/"tools"/name)
-        for name in ["ble","cmp180_analysis","cmp180_live","m1_live","m23_live","meters","model",
+        for name in ["__init__","ble","cmp180_analysis","cmp180_live","m1_live","m23_live","meters","model",
+                     "hp_codes","cmw_live","field_results","live_panel","web","station","simulator","m1_followup",
                      "plc","pulse_analysis","workflow","inkjet","switch","transport"]:
             copyfile(ROOT/"ccl"/f"{name}.py",src/"ccl"/f"{name}.py")
         copyfile(ROOT/"field.py",src/"field.py")
+        data = []
+        for file in ["ccl/live_panel.html","ccl/field_console.html","ccl/console.html","config/simulation.json"]:
+            data.extend(["--add-data",f"{ROOT/file}:{Path(file).parent}"])
         subprocess.run([sys.executable,"-m","PyInstaller","--log-level","WARN","--onedir","--console",
                         "--noupx","--name","CCL-Field","--workpath",stage/"build","--specpath",stage,
-                        "--distpath",stage,src/"field.py"],check=True,cwd=src)
+                        "--distpath",stage,*data,src/"field.py"],check=True,cwd=src)
         app = stage/"CCL-Field"
         release = stage/f"{NAME}.zip"
         with ZipFile(release,"x",ZIP_DEFLATED) as z:
@@ -90,6 +94,11 @@ def build():
             for doc in ["现场先看.txt","技术说明.txt"]:
                 z.writestr(f"{NAME}/{doc}",(ROOT/"docs"/doc).read_text(encoding="utf-8-sig").replace("\n","\r\n").encode("utf-8-sig"))
             z.writestr(f"{NAME}/settings.json",json.dumps(safe,ensure_ascii=False,indent=2).encode("utf8"))
+            for file in ["docs/CMW100.md", "docs/HP3561.md", "docs/M1复核.md", "docs/PLC.md",
+                         "config/cmw.example.json","config/stations.example.json"]:
+                z.write(ROOT/file, f"{NAME}/{file}")
+            for device in ["cmw","stations"]:
+                z.write(ROOT/"config"/f"{device}.example.json",f"{NAME}/{device}.local.json")
             package_windows.NAME = NAME
             package_windows.notices(z)
         with ZipFile(release) as z:

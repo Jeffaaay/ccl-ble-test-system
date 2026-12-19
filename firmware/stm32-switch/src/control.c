@@ -64,7 +64,11 @@ Status advance(Selector *s, Request req)
         }
         bool stale = s->last == UINT32_MAX || req.seq != s->last + 1U;
         if (!stale) s->last = req.seq;
+#ifdef CCL_BOARD_8TO1
+        if (stale || !board_valid_route(req.a, req.b)) {
+#else
         if (stale || (!req.a && !req.b) || req.a > 4 || (req.b && (req.b < 5 || req.b > 8))) {
+#endif
             stop(s, false);
             Status error = s->current;
             error.result = stale ? STALE : BAD_SLOT;

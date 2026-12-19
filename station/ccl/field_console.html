@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CCL · 现场测试记录</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#172f40;--muted:#506b7d;--line:#d7e2e7;--accent:#00695e}
+body{margin:0;color:var(--ink);background:#eff3f5;font:14px/1.6 "Segoe UI","Microsoft YaHei",sans-serif}
+main,.bar{max-width:1360px;margin:auto;padding:0 3.4%}
+header{background:#122939;color:white}.bar,.row,nav,form,#counts{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.bar,.row{justify-content:space-between}.bar{padding-block:16px}.bar b{font-size:18px}.bar span{color:#78e1cc;letter-spacing:2px;margin-right:22px}
+a{color:#b9f7e7}h1,h2,p{margin:0}h1{font-size:24px}h2{font-size:18px}p{color:var(--muted)}
+nav{gap:28px;border-bottom:1px solid #c9d7db;margin:12px 0 22px}
+button,input,select{padding:8px 12px;background:white;color:inherit;font:inherit;border-radius:6px;border:1px solid #bdcfd8;max-width:100%}
+button,select{cursor:pointer}button:hover,select:hover{border-color:var(--accent)}input{width:124px}#code{width:205px}
+nav button{font-weight:600;border:none;padding:12px 0;border-radius:0;background:none;color:var(--muted);border-bottom:3px solid transparent}
+nav button[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
+form button[type=submit]{background:var(--accent);color:white;border-color:var(--accent);font-weight:bold}
+section{background:white;margin:18px 0;border:1px solid var(--line);border-radius:10px;padding:20px}
+#notice,#message{margin-top:12px}#notice:empty,#message:empty{display:none}
+#counts{gap:18px;font-weight:600;margin-bottom:10px}#meta{margin-top:5px}
+.OK{color:var(--accent)}.NG{color:#b82c39}.HOLD,#notice,#message{color:#924e00}.EMPTY{color:var(--muted)}
+.scroll{overflow-x:auto;margin-top:16px}
+table{width:100%;border-collapse:collapse;text-align:left;font-variant-numeric:tabular-nums}
+td,th{padding:12px 10px;border-bottom:1px solid #e3ebef;white-space:nowrap}
+th{color:#456273;font-size:13px;background:#f2f7f9}td:first-child,.result{font-weight:bold}
+td:last-child{white-space:normal;min-width:170px;overflow-wrap:anywhere}
+tbody tr:hover{background:#f7fafb}tbody .match{background:#e3f6f0;box-shadow:inset 3px 0 var(--accent)}
+footer{color:var(--muted);font-size:13px;margin-bottom:24px}
+@media(max-width:620px){nav{gap:8px;justify-content:space-between}nav button{font-size:12px}.bar span{margin-right:8px}form{gap:6px}input{width:100px}#code{flex:1;min-width:160px}section{padding:13px}h1{font-size:21px}select{width:100%}#counts{gap:9px}}
+</style>
+<header><div class="bar"><b><span>CCL</span>现场测试记录</b><a id="panel" hidden href="/field">返回现场操作</a>本机只读</div></header>
+<main>
+<nav aria-label="选择机台">
+<button data-m="1">01　蓝牙与电压</button>
+<button data-m="2">02　电池电检</button>
+<button data-m="3">03　射频全检</button>
+</nav>
+<div class="row">
+<div><h1 id="title"></h1><p>按更新时间列出最近 30 条匹配记录，可单独查批号或编号。</p></div>
+<form id="lookup" autocomplete="off">
+<input id="cycle" type="number" min="1" max="2147483647" placeholder="输入批号" aria-label="批号">
+<input id="code" type="search" maxlength="256" aria-label="完整编号">
+<button type="submit">查询</button><button type="button" id="recent">刷新最近记录</button>
+</form>
+</div>
+<p id="notice" role="status"></p>
+<section>
+<div class="row"><h2 id="batch"></h2><select id="history" aria-label="测试记录" hidden></select></div>
+<p id="meta"></p>
+<p id="message" role="status"></p>
+<div class="scroll" id="detail" hidden>
+<div id="counts"></div>
+<table aria-label="各槽位的测试记录"><thead></thead><tbody></tbody></table>
+</div>
+</section>
+<footer>仅显示本机保存的现场报告，排除仿真和回放。判定沿用原报告，本页不会操作设备或放行产品。</footer>
+</main>
+<script>
+const el=id=>document.getElementById(id);
+const names=['','一号机 · JS320 / CMP180','二号机 · HP3561-12H','三号机 · CMW100'];
+const sources={probe:'切换板通信检查',rf:'仅射频',voltage:'仅电压',combined:'电压与射频联测',HP_TCP:'仪表采集',CMW_SCPI:'仪表采集',ADAPTER:'现场程序采集',MANUAL:'人工录入'};
+const labels={OK:'合格',NG:'不良',HOLD:'待核',EMPTY:'空槽'};
+const columns=[
+ null,
+ [['序号','seq'],['标签编号','tag_id'],['JS320','serial'],['最低 / V','min_v'],['最高 / V','max_v'],['压降电阻 / Ω','ohms'],['射频口','port'],['37 / 38 / 39 频道功率（dBm）',p=>['37','38','39'].map(ch=>p.power_dbm[ch]??'—').join(' / ')],['射频结果','rf_state']],
+ [['通道','channel'],['电压 / V','volts'],['内阻 / Ω','ohms'],['电检','electrical'],['电芯码 A',p=>p.cells[0]],['电芯码 B',p=>p.cells[1]]],
+ [['成品码','code'],['射频口','port'],['频道','channel'],['测量项','field'],['原始 / dBm','raw_dbm'],['补偿 / dB','correction_db'],['判定值 / dBm','dbm']]
+];
+let machine=1,epoch=0,runs=[];
+function textNode(tag,value,style=''){
+ const node=document.createElement(tag);
+ node.textContent=value==null||value===''?'—':value;
+ node.className=style;
+ return node
+}
+function describe(r){
+ return '#'+r.cycle+' · '+sources[r.source]+(r.supplemented?' · 已补码':'')
+}
+function display(r){
+ el('detail').hidden=!r.slots.length;
+ el('batch').textContent=describe(r);
+ el('meta').textContent=new Date(r.started).toLocaleString('zh-CN')+
+   (r.elapsed_ms!=null?'　用时 '+r.elapsed_ms+' ms':'')+
+   (r.matches?'　编号匹配槽位 '+r.matches.join('、'):'');
+ el('message').textContent=r.error_count?'记录中有 '+r.error_count+' 项异常，请核对原始报告。':
+   (r.source==='probe'?'通信检查已完成，本批无产品测量。':'');
+ const singleCell=machine===2&&r.slots.some(p=>p.cells.length===1)&&r.slots.every(p=>p.cells.length<2);
+ const fields=[['槽位',p=>String(p.slot).padStart(2,'0')],['结果',p=>labels[p.status]],...columns[machine].filter(([name])=>!singleCell||name!=='电芯码 B'),['说明','reason']];
+ el('counts').replaceChildren(...Object.entries(labels).filter(([key])=>machine===2||key!=='EMPTY').map(([key,label])=>
+  textNode('span',label+' '+r.slots.filter(p=>p.status===key).length,key)));
+ const head=document.createElement('tr');
+ head.append(...fields.map(([title])=>textNode('th',title)));
+ document.querySelector('thead').replaceChildren(head);
+ document.querySelector('tbody').replaceChildren(...r.slots.map(p=>{
+  const tr=document.createElement('tr');
+  if(r.matches?.includes(p.slot))tr.className='match';
+  for(const [name,key] of fields){
+   let value=typeof key==='function'?key(p):p[key];
+   if(typeof value==='number'&&!Number.isInteger(value))value=Number(value.toFixed(5));
+   tr.append(textNode('td',value,name==='结果'?'result '+p.status:''));
+  }
+  return tr
+ }))
+}
+async function load(n){
+ const token=++epoch;
+ machine=n;
+ document.querySelectorAll('[data-m]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.m===n));
+ el('title').textContent=names[n];
+ el('code').placeholder=['','完整标签 ID','完整电芯码','完整成品码'][n];
+ el('notice').textContent=el('message').textContent=el('meta').textContent='';
+ el('batch').textContent='正在读取…';
+ el('history').hidden=el('detail').hidden=true;
+ el('history').replaceChildren();
+ const query=new URLSearchParams({machine:n});
+ if(el('cycle').value)query.set('cycle',el('cycle').value);
+ const code=el('code').value.trim();
+ try{
+  const response=await fetch('/records?'+query,{headers:code?{'X-CCL-Search':encodeURIComponent(code)}:{}});
+  const data=await response.json();
+  if(token!==epoch)return;
+  if(!response.ok)throw Error(data.error);
+  el('panel').hidden=!data.panel;
+  if(data.skipped)el('notice').textContent='有 '+data.skipped+' 条记录无法读取，已跳过。请核对本机报告。';
+  runs=data.runs;
+  if(!runs.length){
+   el('batch').textContent=code||query.has('cycle')?'未找到匹配记录。':'本机暂无该机台的现场记录。';
+   return
+  }
+  el('history').replaceChildren(...runs.map((r,i)=>new Option(describe(r)+'　'+new Date(r.started).toLocaleString('zh-CN'),i)));
+  el('history').hidden=false;
+  display(runs[0])
+ }catch(e){if(token===epoch)el('batch').textContent='读取失败，请检查本机记录。'}
+}
+function recent(n){el('code').value=el('cycle').value='';load(n)}
+document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>recent(+b.dataset.m));
+el('recent').onclick=()=>recent(machine);
+el('history').onchange=()=>display(runs[el('history').value]);
+el('lookup').onsubmit=e=>{e.preventDefault();load(machine)};
+load(1)
+</script>
+</html>

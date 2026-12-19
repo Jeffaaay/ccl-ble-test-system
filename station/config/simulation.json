@@ -1,6 +1,6 @@
 {
   "profile": "simulation",
-  "recipe": "demo-01",
+  "recipe": "demo-02",
   "limits": {
     "battery_v": [2.8, 3.3],
     "resistance_lt_ohm": 10,
@@ -9,7 +9,7 @@
     "correction_db": [0.1, 0.2, 0, 0.3, 0.1, 0.2, 0.2, 0.1]
   },
   "station1": {
-    "js_serials": ["SIM-JS-A", "SIM-JS-B"],
+    "js_serials": ["SIM-JS-A"],
     "ports": ["RF1.1","RF1.2","RF1.3","RF1.4","RF2.1","RF2.2","RF2.3","RF2.4"],
     "retest": "RF1.5",
     "verify": "RF2.5",
@@ -17,6 +17,6 @@
     "rf_timeout_ms": 400,
     "retests": 1
   },
-  "station2": {"channels": [1,2,3,4,5,6,7,8]},
+  "station2": {"channels": [1,2,3,4,5,6,7,8], "cells_per_slot": 2},
   "station3": {"ports": [1,2,3,4,5,6,7,8]}
 }
