@@ -9,7 +9,7 @@
 
 ## 构建
 
-使用 Python 3.10+ 和 Arm GNU Toolchain（本机验证版本 14.2.Rel1）。在此目录按上表构建，省略 `--board` 时沿用原 2EN 目标。首次下载 FreeRTOS-Kernel V11.2.0、STM32F1 HAL v1.1.10、CMSIS Device F1 v4.3.5 和 CMSIS 5.9.0。每次构建核对四个 ZIP 的 SHA256，已缓存可离线使用。两版独立目录各含 HEX、BIN、ELF、校验值、链接映射和依赖许可证。
+使用 Python 3.10+ 和 Arm GNU Toolchain（本机验证版本 14.2.Rel1）。构建和 ARM 仿真均须明确指定 `--board`。现场用[预编译包和 WorkBuddy 入口](../../windows/)，无需编译。首次下载 FreeRTOS-Kernel V11.2.0、STM32F1 HAL v1.1.10、CMSIS Device F1 v4.3.5 和 CMSIS 5.9.0。每次构建核对四个 ZIP 的 SHA256，已缓存可离线使用。两版独立目录各含 HEX、BIN、ELF、校验值、链接映射和依赖许可证。
 
 ## 8TO1 硬件对应
 

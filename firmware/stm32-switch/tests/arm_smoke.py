@@ -7,7 +7,7 @@ from unicorn import Uc, UC_ARCH_ARM, UC_MODE_THUMB, UC_MODE_MCLASS, UC_HOOK_MEM_
 from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_SP, UC_ARM_REG_PC, UC_ARM_REG_R0
 
 parser = argparse.ArgumentParser()
-parser.add_argument("--board", choices=("2EN", "8TO1"), default="2EN")
+parser.add_argument("--board", choices=("2EN", "8TO1"), required=True)
 single = parser.parse_args().board == "8TO1"
 base = Path(__file__).resolve().parents[1] / (
     "build-8to1/CCL-Switch-8TO1-v0.1.0.elf" if single else "build/CCL-Switch-2EN-PA3-PA8-v0.1.1.elf")

@@ -1,5 +1,7 @@
 # CCL 蓝牙标签测试 · 三机联调
 
+**用 WorkBuddy 烧一号机**　先看[板型对照和可复制指令](windows/README.md)。当前入口为 `windows\Flash-M1-8TO1-PA3.cmd`。默认仅检查文件。二、三号机使用电脑程序即可。
+
 | 下载 | 第一步 |
 |---|---|
 | [一号机八选一板固件 8TO1 v0.1.0 与烧录工具](https://github.com/Jeffaaay/ccl-ble-test-system/releases/download/field-v0.2.3/CCL-Switch-8TO1-v0.1.0-Quickstart-Windows.zip) | 核对实板，按包内《先看这里》空载烧录和逐路检查 |

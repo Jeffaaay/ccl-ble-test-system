@@ -99,5 +99,5 @@ def build(board):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--board", choices=TARGETS, default="2EN")
+    parser.add_argument("--board", choices=TARGETS, required=True)
     build(parser.parse_args().board)
