@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from threading import Event
 import unittest
 from unittest.mock import patch
 
@@ -18,7 +19,9 @@ def rv(ch):
 
 HP = b"".join(rv(n) for n in range(8, 0, -1))
 HP_LIMITS = ["--voltage", "2.8", "3.3", "--resistance-lt", "10"]
-HP_TCP = ["--host", "192.0.2.1", "--port", "502", "--confirm-scpi"]
+HP_TCP = ["--host", "192.0.2.1", "--port", "502", "--confirm-scpi", "--set-bus"]
+HP_READY = [TimeoutError, b"Hopetech,3561,V4.2.1\r\n", b"RV\n", b"MAN\n", b"BUS\n", TimeoutError]
+HP_COMMANDS = [b"*IDN?\n", b"FUNC?\n", b"TRIG:SOUR?\n", b"TRIG:SOUR BUS\n", b"TRIG:SOUR?\n", b"TRG\n"]
 RF = ["--channel", "37", "--field", "demo_avg", "--power", "-20", "-8", "--correction-db"]
 
 
@@ -49,10 +52,10 @@ class BenchTests(unittest.TestCase):
     def qr(self, codes, cycle=17):
         return ["--qr-file", self.file("qr.json", dict(cycle=cycle, slots=codes))]
 
-    def invoke(self, device, *args):
+    def invoke(self, device, *args, stop=None):
         before = set(self.out.glob("*"))
-        self.exit = main([device, "--cycle", "17", "--out", str(self.out), *args])
-        self.folder, = set(self.out.glob("*")) - before
+        self.exit = main([device, "--cycle", "17", "--out", str(self.out), *args], stop=stop)
+        self.folder, = {p for p in self.out.glob("*") if p.is_dir()} - before
         self.report = json.loads((self.folder / "report.json").read_text(encoding="utf8"))
         self.mark = json.loads((self.folder / "handoff.json").read_text(encoding="utf8"))
         self.assertTrue(self.mark["preview_only"])
@@ -67,18 +70,100 @@ class BenchTests(unittest.TestCase):
                 main(["hp", "--cycle", "17", *args])
         self.tcp.assert_not_called()
 
-    def test_hp_tcp_fragments_order_by_channel_and_boundary(self):
-        self.sock.recv.side_effect = [TimeoutError, HP[:7], HP[7:-1], HP[-1:], TimeoutError]
+    def commands(self):
+        return [call.args[0] for call in self.sock.sendall.call_args_list]
+
+    def test_bus_switch_once_then_fragmented_scan_stays_on_hold(self):
+        self.sock.recv.side_effect = [*HP_READY, HP[:7], HP[7:-1], HP[-1:], TimeoutError]
         rows = self.invoke("hp", *HP_TCP, "--channels", "3,2,1,4,5,6,7,8", *HP_LIMITS)
-        self.sock.sendall.assert_called_once_with(b"TRG\n")
+        self.assertEqual(self.commands(), HP_COMMANDS)
         self.assertEqual(self.report["source"], "HP_TCP")
-        self.assertEqual(self.exit, 0)
+        self.assertEqual(self.report["hp_preflight"]["before"], "MAN")
+        self.assertEqual(self.report["hp_preflight"]["after"], "BUS")
+        self.assertEqual(self.report["errors"], [])
         self.assertEqual((self.folder / "hp.raw").read_bytes(), HP)
         self.assertEqual(rows[0]["values"]["channel"], 3)
         self.assertEqual(rows[0]["values"]["volts"], 3.03)
-        self.assertEqual(self.mark["would_mark"], [1])
-        self.assertEqual(self.mark["ng_mask"], 1)
+        self.assertEqual(self.mark["would_mark"], [])
+        self.assertEqual(self.mark["hold_mask"], 255)
         self.assertEqual(len(self.report["chunks"]), 3)
+
+    def test_bus_requires_explicit_permission_and_old_polling_removed(self):
+        for args in (HP_TCP[:-1], HP_TCP + ["--fetch-delay-ms", "1000"],
+                     ["--replay", "old.raw", "--set-bus"]):
+            with self.subTest(args=args), self.assertRaises(SystemExit):
+                main(["hp", "--cycle", "17", *args])
+        self.tcp.assert_not_called()
+
+    def test_incompatible_or_unsolicited_data_never_triggers(self):
+        cases = [([TimeoutError, b"Hopetech,3561,V4.2.10\n"], 1),
+                 ([*HP_READY[:2], b"R\n"], 2), ([*HP_READY[:3], b"EXT\n"], 3),
+                 ([*HP_READY[:4], b"MAN\n"], 5), ([*HP_READY[:4], b"BUS\n"+HP], 5),
+                 ([*HP_READY[:5], HP], 5)]
+        for replies, count in cases:
+            with self.subTest(count=count):
+                self.sock.reset_mock()
+                self.sock.recv.side_effect = replies
+                rows = self.invoke("hp", *HP_TCP)
+                self.assertEqual(self.mark["hold_mask"], 255)
+                self.assertTrue(self.report["errors"])
+                self.assertIn("未触发", rows[0]["reason"])
+                self.assertFalse((self.folder / "trigger.raw").exists())
+                self.assertEqual(self.commands(), HP_COMMANDS[:count])
+
+    def test_silent_trg_cannot_read_previous_panel_measurement(self):
+        self.sock.recv.side_effect = [*HP_READY[:3], b"BUS\n", *HP_READY[4:], TimeoutError, HP]
+        rows = self.invoke("hp", *HP_TCP)
+        self.assertEqual(self.commands(), HP_COMMANDS)
+        self.assertEqual(self.mark["hold_mask"], 255)
+        self.assertEqual(len(self.report["errors"]), 1)
+        self.assertIn("广播", rows[0]["reason"])
+        self.assertNotIn("ohms", rows[0]["values"])
+        self.assertEqual((self.folder/"hp.raw").read_bytes(), b"")
+
+    def test_stop_after_switch_never_triggers(self):
+        stop = Event()
+        def sending(cmd):
+            if cmd == b"TRIG:SOUR BUS\n":
+                stop.set()
+        self.sock.sendall.side_effect = sending
+        self.sock.recv.side_effect = HP_READY
+        self.invoke("hp", *HP_TCP, stop=stop)
+        self.assertEqual(self.commands(), HP_COMMANDS[:4])
+        self.assertEqual(self.mark["hold_mask"], 255)
+
+    def test_direct_scan_repeat_check_per_meter_even_if_channel_order_changes(self):
+        for port, raw, repeated in [(502, HP, False), (502, b"\n".join(reversed(HP.splitlines()))+b"\n", True),
+                                    (503, HP, False), (502, HP.replace(b"3.01000", b"3.01100"), False)]:
+            self.sock.recv.side_effect = [*HP_READY, raw, b""]
+            args = HP_TCP[:]
+            args[3] = str(port)
+            rows = self.invoke("hp", *args)
+            self.assertEqual(bool(self.report["errors"]), repeated, self.report)
+            self.assertEqual((self.folder/"hp.raw").read_bytes(), raw)
+            if repeated:
+                self.assertIn("重复", rows[0]["reason"])
+                self.assertNotIn("ohms", rows[0]["values"])
+
+    def test_trial_still_holds_all_failed_channels_and_rejects_the_repeat(self):
+        failed = b"".join(f"+1.000E+10,+3.100E+0,{n:02d}\r\n".encode() for n in range(1, 9))
+        for repeated in (False, True):
+            self.sock.recv.side_effect = [*HP_READY, failed, b""]
+            rows = self.invoke("hp", *HP_TCP, *HP_LIMITS)
+            self.assertEqual(self.mark["hold_mask"], 255)
+            self.assertTrue(all(row["status"] == "HOLD" for row in rows))
+            self.assertIn("重复" if repeated else "测量失败", rows[0]["reason"])
+            self.assertEqual((self.folder / "hp.raw").read_bytes(), failed)
+
+    def test_overrange_retains_only_diagnostic_voltage(self):
+        raw = HP.replace(rv(1), b"+10.0000E+8,+3.0712E+0,01\n")
+        self.sock.recv.side_effect = [*HP_READY, raw, b""]
+        rows = self.invoke("hp", *HP_TCP, *HP_LIMITS)
+        self.assertEqual(self.commands(), HP_COMMANDS)
+        self.assertEqual(self.mark["hold_mask"], 255)
+        self.assertIn("内阻过量程", rows[0]["reason"])
+        self.assertEqual(rows[0]["values"]["volts"], 3.0712)
+        self.assertNotIn("ohms", rows[0]["values"])
 
     def test_pretrigger_data_never_sent_a_command(self):
         self.sock.recv.side_effect = [HP]
@@ -91,7 +176,7 @@ class BenchTests(unittest.TestCase):
         for chunks in [[HP[:-1], TimeoutError], [HP[:70], ConnectionResetError],
                        [HP, rv(9), TimeoutError], [HP, rv(1), b""]]:
             with self.subTest(chunks=chunks):
-                self.sock.recv.side_effect = [TimeoutError, *chunks]
+                self.sock.recv.side_effect = [*HP_READY, *chunks]
                 self.invoke("hp", *HP_TCP, *HP_LIMITS)
                 self.assertEqual(self.mark["hold_mask"], 255)
                 self.assertTrue(self.report["errors"])
@@ -127,6 +212,13 @@ class BenchTests(unittest.TestCase):
     def test_hp_zero_resistance_is_not_automatic_pass(self):
         raw = HP.replace(rv(1), b"+000.000E+0,+3.10000E+0,01\r\n")
         rows = self.invoke("hp", "--replay", self.file("zero.raw", raw), *HP_LIMITS)
+        self.assertEqual(rows[0]["status"], "HOLD")
+        self.assertEqual(self.mark["hold_mask"], 1)
+
+    def test_zero_voltage_held_even_with_permissive_limits(self):
+        raw = HP.replace(rv(1), b"+4.00000E+0,+0.00000E+0,01\r\n")
+        rows = self.invoke("hp", "--replay", self.file("zero.raw", raw),
+                           "--voltage", "0", "4", "--resistance-lt", "10")
         self.assertEqual(rows[0]["status"], "HOLD")
         self.assertEqual(self.mark["hold_mask"], 1)
 

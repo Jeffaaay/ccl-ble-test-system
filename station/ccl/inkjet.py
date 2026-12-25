@@ -8,8 +8,11 @@ from operator import xor
 
 TCP_PORT = 5300
 MAX_PACKET_BYTES = 512  # Conservative limit from section 2.1.
+# Outbound commands, never receipt frames. An empty A2 field is not a blank.
+BLANK_PACKET = bytes.fromhex("8B A1 06 00 04 28")
+CLEAR_PACKET = bytes.fromhex("8B A1 06 00 06 2A")
 _REPLY_HEADER = bytes.fromhex("8B A1 06 00")
-_REPLY_SIZE = 6
+REPLY_SIZE = 6
 
 
 def field_packet(value: str) -> bytes:
@@ -25,7 +28,7 @@ def field_packet(value: str) -> bytes:
 
 def accepted(reply: bytes) -> bool:
     """Parse exactly one receipt. False means explicit rejection by the server."""
-    if not isinstance(reply, bytes) or len(reply) != _REPLY_SIZE:
+    if not isinstance(reply, bytes) or len(reply) != REPLY_SIZE:
         raise ValueError("Expected one complete six-byte reply")
     if not reply.startswith(_REPLY_HEADER) or reduce(xor, reply) != 0:
         raise ValueError("Invalid inkjet reply header, length or checksum")
@@ -49,11 +52,11 @@ class ReplyStream:
             self._closed = True
             raise ValueError("Expected a bytes chunk")
         data = self._partial + chunk
-        end = len(data) - len(data) % _REPLY_SIZE
+        end = len(data) - len(data) % REPLY_SIZE
         self._partial = data[end:]
         try:
             replies = [
-                accepted(data[i:i + _REPLY_SIZE]) for i in range(0, end, _REPLY_SIZE)
+                accepted(data[i:i + REPLY_SIZE]) for i in range(0, end, REPLY_SIZE)
             ]
             if not _REPLY_HEADER.startswith(self._partial[:4]):
                 raise ValueError("Invalid inkjet reply prefix")

@@ -58,7 +58,7 @@ def _reliability(field, signal):
         raise MissedBurst(f"{signal} 可靠性码 {code}", code, retry=code == 8)
 
 
-def _numbers(text, signal, expected):
+def _numbers(text, signal, expected, *, allow_unavailable=False):
     fields = [x.strip().upper() for x in text.split(",")]
     if len(fields) != expected:
         raise ValueError(f"{signal} 应有 {expected} 个字段，实际 {len(fields)}，可能错帧")
@@ -69,6 +69,9 @@ def _numbers(text, signal, expected):
         if signal == "MODulation" and index == 15 and field == "NCAP":
             break
         if field in UNAVAILABLE:
+            if allow_unavailable:
+                values.append(None)
+                continue
             raise MissedBurst(f"{signal} 字段 {index} 为 {field}", 0)
         if not re.fullmatch(r"[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:E[+-]?[0-9]+)?", field):
             raise ValueError(f"{signal} 字段 {index} 数字格式无效")
@@ -79,8 +82,8 @@ def _numbers(text, signal, expected):
     return values
 
 
-def parse_power(text):
-    power = _numbers(text, "PVTime", 6)
+def parse_power(text, *, allow_unavailable=False):
+    power = _numbers(text, "PVTime", 6, allow_unavailable=allow_unavailable)
     return {"nominal_power_dbm": power[2], "peak_power_dbm": power[3]}
 
 
@@ -153,5 +156,8 @@ def decide(channels):
         reason += f"，异号频道 {other}"
     if missing:
         reason += f"，缺有效数据的频道 {missing}"
+    temperature = [c["channel"] for c in channels if c.get("reliability") == 99]
+    if temperature:
+        reason += f"，频道 {temperature} 温度告警 99，仅供诊断"
     return dict(state=state, status=status, reason=reason, tag_id=tag,
                 confirmed_count=len(confirmed), dissenting=other, missing=missing)

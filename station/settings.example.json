@@ -11,6 +11,9 @@
   "cmp_ip": "",
   "cmp_port": 5025,
   "trigger_s": 0.4,
+  "identify_trigger_s": 1.0,
+  "identify_rx": {"threshold": -32, "enpower": 0},
+  "manual_trigger_retries": 1,
   "tested_ids_db": "",
   "rf_ports": {
     "1": "",

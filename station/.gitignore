@@ -1,6 +1,8 @@
 settings.json
 settings.initial.json
 *.local.json
+.workbench.lock
+.setup-*
 Results/
 data/
 *.sqlite*

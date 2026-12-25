@@ -11,6 +11,17 @@ _NUMBER = rb"([+ -][0-9]{1,4}\.[0-9]{1,5}E[+-][0-9]{1,2})"
 _ROW = re.compile(_NUMBER + b"," + _NUMBER + rb",([0-9]{2})")
 
 
+class ChannelDiagnostic(ValueError):
+    """A mapped, correctly framed RV row with no usable measurement pair."""
+
+
+class ResistanceOverrange(ChannelDiagnostic):
+    """A well-formed RV row with a diagnostic voltage only."""
+    def __init__(self, channel, volts):
+        super().__init__(f"通道 {channel:02d} 内阻过量程，核对四线接触和量程")
+        self.volts = volts
+
+
 def parse_scan(raw: bytes, expected: set[int]) -> dict[int, tuple[float, float]]:
     """Decode one complete RV scan, returning channel -> (V, Ω) or raising ValueError."""
     if not isinstance(raw, bytes) or not raw:
@@ -30,11 +41,13 @@ def parse_scan(raw: bytes, expected: set[int]) -> dict[int, tuple[float, float]]
             raise ValueError(f"通道 {channel:02d} 未启用或重复")
         # The status encodings differ by range, but their magnitudes coincide.
         if 1e10 in (abs(ohms), abs(volts)):
-            raise ValueError(f"通道 {channel:02d} 测量失败")
+            raise ChannelDiagnostic(f"通道 {channel:02d} 测量失败")
+        if abs(ohms) == 1e9 and abs(volts) <= _MAX_V:
+            raise ResistanceOverrange(channel, volts)
         if 1e9 in (abs(ohms), abs(volts)):
-            raise ValueError(f"通道 {channel:02d} 过量程")
+            raise ChannelDiagnostic(f"通道 {channel:02d} 过量程")
         if abs(ohms) > _MAX_OHM or abs(volts) > _MAX_V:
-            raise ValueError(f"通道 {channel:02d} 超出仪器读数范围")
+            raise ChannelDiagnostic(f"通道 {channel:02d} 超出仪器读数范围")
         readings[channel] = volts, ohms
     missing = expected - readings.keys()
     if missing:

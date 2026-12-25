@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import select
 import socket
+from . import wire
 from time import monotonic
 
 
@@ -202,7 +203,7 @@ def measure(profile, req, folder, timeout):
     with path.open("x", encoding="utf8") as output:
         deadline = monotonic() + timeout
         try:
-            with socket.create_connection((profile.host, profile.port), _remaining(deadline)) as sock:
+            with wire.connect(socket.create_connection, (profile.host, profile.port), _remaining(deadline)) as sock:
                 def send(cmd):
                     return _command(sock, deadline, trace["commands"], cmd)
                 raw = _capture(send, profile, route)

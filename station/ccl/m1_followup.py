@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 from uuid import uuid4
 
-from . import cmp180_analysis as analysis
+from . import cmp180_analysis as analysis, id_reader
 from .inkjet import field_packet
 from .m1_live import output_for, target_for, validate_switch
 
@@ -90,7 +90,14 @@ def _valid_pass(rf, tag):
     limits = analysis.validate_limits(rf["limits"])
     for channel in rf["channels"]:
         raw = channel["raw"]
-        values = analysis.parse_payload(raw["dpayload"])
+        check = channel.get("id_check")
+        if isinstance(check, dict) and check.get("source") == "trace":
+            # The ID was read from the capture's own trace because DPAYload was old or empty.
+            # Decode the stored trace again (CRC) and apply the same payload rules.
+            packet = id_reader.stored_packet(rf, channel)
+            values = analysis.parse_payload(id_reader.as_dpayload_text(packet))
+        else:
+            values = analysis.parse_payload(raw["dpayload"])
         values.update(analysis.parse_modulation(raw["modulation"]))
         values.update(analysis.parse_power(raw["pvtime"]))
         analysis.judge(values, limits)

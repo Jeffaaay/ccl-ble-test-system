@@ -1,0 +1,52 @@
+/* ---- diagnostics.html : 全设备诊断 ---- */
+.bar>div:first-child{font-weight:700;font-size:18px}
+.bar strong{font-size:18px;color:var(--g900);letter-spacing:.02em;margin-right:8px}
+nav a{color:var(--g900)}
+nav a:hover{text-decoration:underline;text-underline-offset:4px}
+.current{color:var(--k);border-bottom:4px solid var(--k);font-weight:bold}
+h1{letter-spacing:.02em}
+h2{font-size:20px}
+p,small{color:var(--g700)}
+button,.btn{background:#fff;border:1px solid var(--k);border-radius:8px;color:var(--k);font-weight:700}
+.primary{background:var(--k);color:#fff;border-color:var(--k)}
+section{background:transparent;border:0;border-radius:0;box-shadow:none;margin:8px 0 16px}
+.cap,footer{padding-inline:0}
+th{color:var(--g900);font-weight:700;background:var(--g100);border-bottom:1px solid var(--g900)}
+td{border-bottom:1px solid var(--g420)}
+th:first-child,td:first-child{padding-left:16px}
+th:last-child,td:last-child{padding-right:16px}
+input[type=checkbox]{accent-color:var(--k);width:20px;height:20px}
+.why{color:var(--g800)}
+.tag{background:var(--g50);color:var(--g800);border:1px solid var(--g700);border-radius:6px;font-weight:400;padding:3px 8px}
+.ok{color:var(--okd);background:var(--okbg);border-color:var(--ok)}
+.bad{color:var(--ngd);background:var(--ngbg);border-color:var(--ng)}
+.warn{background:var(--warnbg);color:var(--warnd);border-color:var(--warn)}
+footer a,.link{color:var(--kh);font-weight:700;text-decoration:underline;text-underline-offset:3px}
+
+/* check mode: two options shown as radio buttons */
+.switch{background:transparent;border-radius:0;padding:0;gap:28px}
+.switch button{position:relative;background:transparent;border:0;border-radius:0;color:var(--g900);font-size:15px;font-weight:400;padding:6px 0 6px 32px}
+.switch button::before{content:"";position:absolute;left:0;top:50%;width:22px;height:22px;margin-top:-11px;border:2px solid var(--g600);border-radius:50%;background:#fff}
+.switch .selected{color:var(--g900);background:transparent;box-shadow:none}
+.switch .selected::before{border-color:var(--k);background:radial-gradient(circle,var(--k) 0 5px,#fff 5.5px)}
+.switch button:not(:disabled):hover{background:transparent;color:var(--g900);box-shadow:none;text-decoration:underline;text-underline-offset:3px}
+.switch button:disabled{background:transparent;border:0;color:var(--g420)}
+
+.note{background:#fff;color:var(--g900);border:2px solid var(--yl);border-radius:0;box-shadow:inset 8px 0 0 var(--ylbar);padding-left:24px}
+.v{color:var(--g700)}
+button:disabled{opacity:1;border-color:var(--g300);color:var(--g300);background:#fff}
+button:not(:disabled):hover,.btn:hover{box-shadow:none;background:var(--k200);color:var(--kh)}
+.primary:disabled{background:var(--g300);border-color:var(--g300);color:var(--g50)}
+.primary:not(:disabled):hover{background:var(--kh);color:#fff}
+.link{background:none;border:none}
+.link:not(:disabled):hover{background:none;text-decoration-thickness:3px}
+.fill{padding-inline:0}
+.fill .check{background:var(--g50)}
+dialog{border:1px solid var(--g420);border-radius:12px;color:var(--g900)}
+dialog::backdrop{background:rgba(0,0,0,.5)}
+dialog fieldset{border:1px solid var(--g420)}
+.reason{border-bottom:1px solid var(--g420)}
+#error{color:var(--ng)}
+#events{background:var(--g50);color:var(--g900);border:1px solid var(--g300);font-family:var(--mono)}
+
+@notes{ #hint }

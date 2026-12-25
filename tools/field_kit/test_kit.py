@@ -1,5 +1,6 @@
 """Offline tests for the shipped kit and in-place upgrades, no hardware calls."""
 from hashlib import sha256
+from io import BytesIO
 import os
 from pathlib import Path
 import shutil
@@ -23,6 +24,9 @@ class FieldKit(unittest.TestCase):
 
     def test_layout(self):
         with ZipFile(self.archive) as z:
+            for m in (1, 2):
+                self.assertIn(f"CCL-Field/Station/_internal/ccl/m{m}_line.html", z.namelist())
+                self.assertIn(f"CCL-Field/Station/docs/M{m}-WebSocket.md", z.namelist())
             for name in z.namelist():
                 self.assertTrue(name.startswith("CCL-Field/"))
                 if name.lower().endswith(".zip"):
@@ -38,6 +42,32 @@ class FieldKit(unittest.TestCase):
                         child = "defaults/" + child if child in DEFAULTS else child
                         self.assertEqual(src.read(name), z.read(f"CCL-Field/{role}/{child}"))
 
+    def test_runtime_fallback_matches_embedded_library(self):
+        prefix = "CCL-Field/Station/_internal/"
+        with ZipFile(self.archive) as z, ZipFile(BytesIO(z.read(prefix + "base_library.zip"))) as library:
+            self.assertIn("encodings/__init__.pyc", library.namelist())
+            for item in library.infolist():
+                if not item.is_dir():
+                    self.assertEqual(z.read(prefix + item.filename), library.read(item))
+
+    @unittest.skipUnless(os.name == "nt", "Requires Windows")
+    def test_launch_with_missing_and_truncated_nested_zip(self):
+        with TemporaryDirectory() as folder, ZipFile(self.archive) as z:
+            name = "CCL-Field/Station/_internal/base_library.zip"
+            z.extractall(folder, members=[item for item in z.namelist() if item != name])
+            site = Path(folder) / "CCL-Field"
+            for damaged in (False, True):
+                with self.subTest(truncated=damaged):
+                    if damaged:
+                        (Path(folder) / name).write_bytes(z.read(name)[:4000])
+                    p = subprocess.run([str(site / "启动测试.cmd"), "--self-test"], cwd=folder,
+                                       capture_output=True, stdin=subprocess.DEVNULL, timeout=45)
+                    self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+                    self.assertIn("离线自检通过".encode(), p.stdout)
+                    if damaged:
+                        backup, = (Path(folder) / name).parent.glob("base_library.zip.incomplete-*")
+                        self.assertEqual(backup.read_bytes(), z.read(name)[:4000])
+
     def test_bad_input_keeps_prior_kit(self):
         with TemporaryDirectory() as folder:
             root = Path(folder)
@@ -50,6 +80,35 @@ class FieldKit(unittest.TestCase):
             self.assertEqual(before, sha256(self.archive.read_bytes()).digest())
 
     @unittest.skipUnless(os.name == "nt", "Requires Windows")
+    def test_launchers_report_missing_files_and_native_exit_codes(self):
+        with TemporaryDirectory() as folder, ZipFile(self.archive) as archive:
+            base = Path(folder)
+            station = base / "Station"
+            station.mkdir()
+            for name, command in (("启动测试.cmd", "desk"), ("启动排查.cmd", "desk --no-open")):
+                launcher = base / name
+                code = archive.read("CCL-Field/" + name).decode("ascii")
+                launcher.write_bytes(code.encode("ascii"))
+                def run():
+                    return subprocess.run([os.environ["COMSPEC"], "/d", "/c", name], cwd=base,
+                                          input=b"\r\n", capture_output=True, timeout=10)
+                if not (station / "CCL-Field.exe").exists():
+                    result = run()
+                    self.assertEqual(result.returncode, 2)
+                    self.assertIn(b"Missing program files", result.stdout)
+                    (station / "_internal").mkdir()
+                    for item in [*DEFAULTS, "CCL-Field.exe", "_internal/python312.dll", "_internal/base_library.zip"]:
+                        (station / item).touch()
+                for error in (2, -1073741515):
+                    mocked = code.replace(f'".\\CCL-Field.exe" {command}\r\n',
+                                          f'"%COMSPEC%" /d /c exit /b {error}\r\n')
+                    self.assertNotEqual(mocked, code)
+                    launcher.write_bytes(mocked.encode("ascii"))
+                    result = run()
+                    self.assertEqual(result.returncode, error & 0xffffffff)
+                    self.assertIn(f"exited with code {error}".encode(), result.stdout)
+
+    @unittest.skipUnless(os.name == "nt", "Requires Windows")
     def test_overlay_preserves_station_data(self):
         site = self.base / "CCL-Field"
         station = site / "Station"
@@ -60,10 +119,14 @@ class FieldKit(unittest.TestCase):
                                capture_output=True, stdin=subprocess.DEVNULL, timeout=45)
             self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
             self.assertIn("离线自检通过".encode(), p.stdout)
+            self.assertTrue((station / "_internal/base_library.zip").is_file())
+            self.assertFalse(list((station / "_internal").glob("base_library.zip.incomplete-*")))
         launch()
         for name in DEFAULTS:
             self.assertEqual((station/name).read_bytes(), (station/"defaults"/name).read_bytes())
         preserved = [*DEFAULTS, "settings.initial.json", "Results/m1/batches/sample.txt",
+                     "m1-line.local.json", "m2-line.local.json", "workbench.local.json",
+                     "Results/Machine1_Inspection/m1.sqlite3", "Results/Machine2_Inspection/inspection.sqlite3",
                      "data/history.sqlite", "local-ids.db", "notes.txt"]
         for name in preserved:
             f = station/name

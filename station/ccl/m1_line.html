@@ -1,0 +1,920 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>一号机产线工作台 · CCL</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#132f41;--muted:#536c7d;--line:#d6e2e8;--green:#006b5a;--red:#a62536;--amber:#815008;--tint:#e6f6f0}
+body{margin:0;background:#f0f4f6;color:var(--ink);font:15px/1.45 "Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+[hidden]{display:none!important}h1,h2,h3,p,dl,dd{margin:0}h1{font-size:19px}h2{font-size:17px}h3{font-size:15px}
+small,p,.sub,dt{color:var(--muted);font-size:13px}p,td,small,dd,.wrap{overflow-wrap:anywhere}
+header{background:#122c40;color:white}
+.bar,main{max-width:1640px;margin:auto;padding:0 clamp(14px,2.3vw,42px)}
+main{padding-bottom:28px}
+.row,.spread,.bar,nav,.brand,.actions{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.spread,.bar{justify-content:space-between}.bar{min-height:56px;padding-block:10px}
+.brand b{color:#75e1c8;letter-spacing:.12em;font-size:19px;padding-right:12px;border-right:1px solid #456071}
+#version{font:13px Consolas,monospace;color:#b3c9d5}nav{gap:20px}a{color:var(--green);text-decoration:none}nav a{color:#d0f6ee;font-size:14px}
+a:hover{text-decoration:underline}button,input,select,.button{font:inherit;border:1px solid #b3c6d0;border-radius:7px;background:white;color:inherit;padding:8px 13px;min-width:0}
+button,.button{display:inline-flex;align-items:center;justify-content:center;font-size:14px;font-weight:600;cursor:pointer;min-height:38px}
+button:disabled{opacity:.5;cursor:default}button:hover:not(:disabled),.button:hover{border-color:var(--green);background:#f0faf7;text-decoration:none}
+.primary{color:white;background:var(--green);border-color:var(--green)}.primary:hover:not(:disabled){background:#005548}
+.danger{color:var(--red)}.danger:hover:not(:disabled){border-color:var(--red);background:#fff3f4}
+:focus-visible{outline:3px solid #53baa9;outline-offset:2px}input,select{width:100%;margin-top:5px}
+label{display:block;min-width:0;font-size:14px;font-weight:500}
+.tabs{border-bottom:1px solid #ccdbe2;margin-bottom:14px;gap:4px}
+.tabs button{color:var(--muted);background:none;border:none;padding:14px 15px 11px;border-bottom:3px solid transparent;border-radius:0;font-size:15px}
+.tabs button[aria-current=page]{color:var(--green);border-bottom-color:var(--green)}
+.dots{display:flex;flex-wrap:wrap;gap:16px;font-size:13px;color:var(--muted)}
+.dot{display:inline-flex;align-items:center;gap:6px}.dot:before{content:"";width:8px;height:8px;border-radius:50%;background:#8ca1ad}
+.on{color:var(--green)}.on:before{background:#099676}
+.box{border:1px solid var(--line);border-radius:11px;background:white;min-width:0;box-shadow:0 1px 2px #112c4005}
+#control{padding:13px 17px;margin-bottom:12px}
+#control>div:first-child{min-width:0;flex:1 1 355px}
+#printPanel{padding:11px 16px;margin-bottom:12px;gap:8px 16px}
+#printPanel label{display:inline-flex;align-items:center;gap:8px;font-weight:600}
+#printEnable,#verify_notify{width:17px;height:17px;margin:0;accent-color:var(--green)}
+#notifyLabel{display:flex;align-items:center;gap:8px;font-weight:600}
+#printPanel.blocked{border:1px solid #c47424;background:#fff8e9}
+#printerLast{flex:1 1 260px;min-width:0}
+#printerHelp{flex-basis:100%}
+#printerHelp:empty{display:none}
+#printerTarget{font-family:Consolas,monospace}
+#printerClear{margin-top:12px}
+#tcpStatus,#verifyStatus{flex:1 0 100%;border-top:1px solid var(--line);padding-top:9px;gap:5px 16px;font-size:13px}
+#tcpNote,#verifyNote{flex:1 1 240px;min-width:0}
+#tcpHint{flex-basis:100%}
+#tcpGuide,#verifyGuide,#notifyGuide{border-left:3px solid var(--green);padding:9px 12px;background:#f1f8f7}
+#tcpGuide p+p,#verifyGuide p+p,#notifyGuide p+p{margin-top:5px}
+#mode{font-size:17px;font-weight:700}
+#message{margin-top:3px}.feedback{padding:10px 15px;border-radius:7px;margin:0 0 10px;font-size:14px;overflow-wrap:anywhere}
+#connection,#error,.FAIL,.MISMATCH{background:#ffedef;color:var(--red)}#warning,.HOLD,.DONE{background:#fff4db;color:var(--amber)}
+#notice,.PASS,.MATCH,.ACK{background:var(--tint);color:var(--green)}
+.feedback:empty{display:none}
+.stats{display:grid;grid-template-columns:1.2fr repeat(5,1fr) 1.2fr;align-items:center;padding:12px 0;margin-bottom:12px}
+.stats>div{padding:0 18px;min-width:0}.stats dl{border-left:1px solid var(--line);padding:0 15px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.stats dd{font-weight:700;font-size:23px;line-height:1.25}.ok{color:var(--green)}.ng{color:var(--red)}.review{color:var(--amber)}
+.grid{display:grid;gap:14px;grid-template-columns:minmax(0,1fr) clamp(260px,22%,346px);align-items:start}
+.heading,.pad{padding:13px 16px}.heading{min-height:55px}.heading small{display:block;margin-top:2px}
+.pill{display:inline-block;border-radius:5px;font-size:13px;line-height:1.6;padding:2px 8px;font-weight:600;white-space:nowrap}
+.idle,.WAIT{background:#edf3f6;color:#476070}.BUSY{background:#e0effe;color:#185e96}
+.scroller{overflow-x:auto}
+table{border-collapse:collapse;width:100%;table-layout:fixed;font-size:14px;text-align:left}
+th{font-weight:500;font-size:13px;color:var(--muted);background:#f5f8fa;white-space:nowrap}
+td,th{padding:7px 9px;border-top:1px solid #e2eaf0}
+td{height:48px;vertical-align:middle}tbody tr:hover{background:#f8fcfc}
+td:first-child,th:first-child{padding-left:15px}
+td.num{font-size:15px;font-weight:600}.num{text-align:right}
+.code{font:14px/1.35 Consolas,"Microsoft YaHei",monospace;white-space:pre-wrap;word-break:break-all}
+td small{display:block;font:12px/1.35 "Segoe UI","Microsoft YaHei",sans-serif}td i{color:#8aa0ad;font-style:normal}
+th.power small{display:block;font-size:11px}
+.rfReading{margin-top:2px;text-wrap:balance;font-variant-numeric:tabular-nums}
+.rfReading span{display:inline-block;max-width:100%;white-space:pre-wrap}
+#liveTable{min-width:835px}
+.route{width:102px}.tag{width:16%}.measure{width:9%}.power{width:7.8%}.verdict{width:100px}
+#liveTable td:nth-child(5),#liveTable th:nth-child(5){border-left:1px solid var(--line)}
+#liveTable .power{width:9%}
+#liveTable td:nth-child(n+5):nth-child(-n+7),#historyTable td:nth-child(n+6):nth-child(-n+8){padding-inline:4px}
+#liveTable td:nth-child(8),#liveTable th:nth-child(8){border-left:1px solid var(--line)}
+#liveTable td:first-child,#historyTable td:nth-child(2){white-space:nowrap}
+.foot{padding:10px 16px;border-top:1px solid var(--line);overflow-wrap:anywhere;color:var(--muted);font-size:13px}
+.foot p+p{margin-top:3px}
+#verifyData{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px 12px;padding:12px 16px;border-block:1px solid var(--line);background:#f8fbfc}
+#verifyReason{grid-column:1/-1}
+fieldset{border:0;padding:0;margin:0;min-width:0}
+#verifyForm h3{margin-bottom:4px}
+#verifyInputs{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:10px}
+#verifyInputs input,#verifyInputs select{padding:7px 9px}
+.wide{grid-column:1/-1}#verifyHelp{margin-top:7px}
+#historyTable{min-width:1220px}
+#historyTable .route{width:100px}#historyTable .measure,#historyTable .power{width:6.2%}
+#historyTable .tag{width:12%}#historyTable th:first-child{width:13%}
+#historyTable td{vertical-align:top;padding-block:11px}
+#day{width:auto;margin:0;padding:6px 9px}#pager{border-top:1px solid var(--line)}#historyStatus:not(:empty){padding:14px}
+#configView{grid-template-columns:minmax(0,1.12fr) minmax(350px,1fr)}
+#configView .pad{padding:20px}#configView h2{margin-bottom:5px}#configView h3{margin:17px 0 6px}
+.inputs,.ports{display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr));margin:14px 0}
+.inputs input,.inputs select{font-variant-numeric:tabular-nums}
+.ports{grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
+.ports div{border:1px solid var(--line);padding:7px 10px;border-radius:6px;background:#f5f8fa}
+.ports small,.ports b{display:block}.ports b{color:#194e68;font-size:14px}
+.flow{border-top:1px solid var(--line);padding-top:16px;margin-top:18px}
+#configForm .actions{margin-top:18px}.compact{padding:5px 10px;min-height:32px;font-size:13px}
+.endpoint{font:14px/1.6 Consolas,monospace;overflow-wrap:anywhere;color:#194e68}
+details{border-top:1px solid var(--line);margin-top:20px;padding-top:14px}summary{cursor:pointer;font-weight:600}
+.secret{margin-top:12px;display:grid;gap:7px;grid-template-columns:minmax(0,1fr) auto auto;align-items:end}
+.secret input{font-family:Consolas,monospace;font-size:13px;height:38px}
+@media(max-width:1300px){
+ .stats dl{gap:4px;display:grid}.stats dd{font-size:21px}
+ td,th{padding-inline:6px}.measure{width:9.6%}.power{width:7.9%}.verdict{width:94px}
+ .grid{gap:10px}
+}
+@media(min-width:1001px) and (max-height:820px){
+ .bar{min-height:46px;padding-block:7px}
+ .tabs,.stats,#control{margin-bottom:9px}.tabs button{padding-block:10px 8px}
+ #control,.stats,.heading,.foot{padding-block:8px}.heading{min-height:50px}
+ #liveView td{padding-block:4px;height:44px}
+ .stats dd{font-size:21px}.stats dl{gap:8px}
+}
+@media(max-width:1140px){
+ .grid{grid-template-columns:minmax(0,1fr)}
+ #reviewBox{display:grid;grid-template-columns:1fr 1fr}#reviewBox .heading{grid-column:1/-1}
+ #verifyData{border-bottom:0;align-content:start}#verifyForm{border-top:1px solid var(--line)}
+}
+@media(max-width:900px){
+ #configView{grid-template-columns:minmax(0,1fr)}.tabs{padding-bottom:9px;gap:10px}.dots{padding-inline:9px}
+ .tabs button{padding-inline:10px}.stats{grid-template-columns:repeat(4,1fr);row-gap:14px}.stats dl,.stats>div{padding-inline:8px}
+ .stats dl:nth-child(5){border:0}.stats dd{font-size:17px}.stats b{font-size:14px}.stats small{font-size:11px}
+}
+@media(max-width:760px){
+ .tabs button{padding-inline:8px;font-size:14px}.tabs .row{gap:4px}#configView .pad{padding:15px}
+ #liveTable,#historyTable{min-width:0}#liveTable thead,#historyTable thead{display:none}
+ #liveTable tr,#historyTable tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:1px solid var(--line);padding:10px 14px;gap:6px 10px}
+ #liveTable tr td,#historyTable tr td{height:auto;border:0;padding:0;text-align:left;white-space:normal}
+ #liveTable td:first-child,#historyTable td:nth-child(2){grid-column:span 2}
+ #liveTable tr td:nth-child(8),#historyTable tr td:nth-child(9){grid-column:3;grid-row:1;text-align:right}
+ td.code,#liveTable td:last-child,#historyTable td:first-child,#historyTable td:nth-child(n+10){grid-column:1/-1}
+ #historyTable td:nth-child(2){grid-row:1}
+ #liveTable td:nth-child(3),#historyTable td:nth-child(4){grid-column:span 2}
+ td.num:before{content:attr(data-label);display:block;font-size:12px;font-weight:400;color:var(--muted)}
+ #liveTable td:first-child small,#historyTable td:nth-child(2) small{display:inline;margin-left:8px}
+ #day{max-width:160px}.actions{gap:7px}.heading{padding:12px}#reviewBox{display:block}
+ .ports{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+</style>
+<header><div class="bar">
+ <div class="brand"><b>CCL</b><h1>一号机产线工作台</h1><span id="version"></span></div>
+ <nav><a href="/field">手动试测</a><a href="/setup">设备设置</a></nav>
+</div></header>
+<main>
+ <div class="spread tabs">
+  <div class="row" id="tabs">
+   <button aria-current="page" data-view="liveView">实时工位</button>
+   <button data-view="historyView">按日记录</button>
+   <button data-view="configView">参数与接口</button>
+  </div>
+  <div class="dots">
+   <span class="dot" id="ws">服务状态未知</span><span class="dot" id="plc">PLC 未知</span><span class="dot" id="verify">复核端未知</span>
+  </div>
+ </div>
+ <div class="feedback" id="connection" role="alert"></div>
+ <div class="feedback" id="warning" role="alert"></div>
+ <div class="feedback" id="error" role="alert"></div>
+ <div class="feedback" id="notice" role="status"></div>
+ <section class="spread box" id="control">
+  <div>
+   <div class="row"><span id="mode">正在连接本机工作台…</span><span id="equipment" class="sub"></span></div>
+   <p id="message" role="status"></p>
+  </div>
+  <div class="actions">
+   <button id="listen" disabled>开启服务</button>
+   <button id="close" hidden>关闭服务</button>
+   <button id="arm" class="primary" disabled>授权外部触发</button>
+   <button id="disarm" class="danger" hidden>撤销触发授权</button>
+  </div>
+  <div class="row" id="tcpStatus" hidden>
+   <b id="tcpListen" class="wrap"></b>
+   <span id="tcpPeer" class="wrap"></span>
+   <span id="tcpNote" class="sub wrap" role="status"></span>
+   <p id="tcpHint"></p>
+  </div>
+  <div class="row" id="verifyStatus" hidden>
+   <b id="verifyListen" class="wrap"></b>
+   <span id="verifyPeer" class="wrap"></span>
+   <span id="verifyNote" class="sub wrap" role="status"></span>
+  </div>
+ </section>
+ <section id="liveView">
+  <section class="box row" id="printPanel" aria-label="喷码机发送设置">
+   <label><input id="printEnable" type="checkbox" autocomplete="off" disabled>本次授权发送喷码数据</label>
+   <span class="sub" id="printerTarget"></span>
+   <span class="pill idle" id="printerState">未启用</span>
+   <p id="printerLast" role="status"></p>
+   <button class="compact" id="printerResolve" hidden disabled>已核对实物与喷码队列</button>
+   <p id="printerHelp" class="review" role="alert"></p>
+  </section>
+  <div class="box stats" id="todayStats"></div>
+  <div class="grid">
+   <section class="box">
+    <div class="heading spread">
+     <div><div class="row"><h2 id="batch">八路电压与蓝牙联测</h2><span id="phase" class="pill idle">等待数据</span></div><small id="trigger"></small></div>
+     <div class="actions">
+      <button class="compact" id="reset" hidden>核对并复位</button>
+      <button class="compact primary" id="manual" disabled>手动整批联测</button>
+     </div>
+    </div>
+    <div class="scroller">
+     <table id="liveTable" aria-label="八路电压与射频功率联测结果">
+      <thead><tr><th class="route">槽位 · 射频口</th><th class="tag">标签 ID</th><th class="num measure">电压 / V</th><th class="num measure">表观 Ω</th><th class="num power">CH 37<small>标称/峰值</small></th><th class="num power">CH 38<small>标称/峰值</small></th><th class="num power">CH 39<small>标称/峰值</small></th><th class="verdict">判定 / 码</th><th>说明</th></tr></thead>
+      <tbody id="liveRows"></tbody>
+     </table>
+    </div>
+    <div class="foot">
+     <p id="batchLimits"></p>
+     <p>各频道显示标称功率、峰值（dBm）和仪器可靠性码。PLC 批合格回 0，超限或未测到回 1。待核批不发八位结果。</p>
+     <p id="batchFolder"></p>
+    </div>
+   </section>
+   <section class="box" id="reviewBox">
+    <div class="heading spread">
+     <div><h2 id="ninthTitle">第九路复核</h2><small id="verifyWhen">尚无复核记录</small></div>
+     <span class="pill idle" id="verifyState">待复核</span>
+    </div>
+    <dl id="verifyData">
+     <dt>射频口</dt><dd id="ninthPort" class="code">—</dd>
+     <dt>二维码</dt><dd id="verifyQr" class="code">—</dd>
+     <dt>原标签 ID</dt><dd id="expected" class="code">—</dd>
+     <dt>重读 ID</dt><dd id="reread" class="code">—</dd>
+     <dd id="verifyReason" class="sub" role="status"></dd>
+    </dl>
+    <form class="pad" id="verifyForm">
+     <h3>手动复核</h3>
+     <p>选取已确认、整批无待核项的合格槽位，在第九路重新读取标签。</p>
+     <fieldset id="verifyInputs" disabled>
+      <label>原批号<input id="cycle" type="number" min="1" max="2147483647" step="1" required autocomplete="off"></label>
+      <label>逻辑槽位<select id="slot" required><option value="">请选择</option></select></label>
+      <label class="wide">二维码<input id="qr" type="text" autocomplete="off" required></label>
+      <button id="submitVerify" class="wide">启动第九路复核</button>
+     </fieldset>
+     <p id="verifyHelp"></p>
+    </form>
+   </section>
+  </div>
+ </section>
+ <section id="historyView" hidden>
+  <div class="box">
+   <div class="heading spread">
+    <div class="row">
+     <label>联测日期　<input type="date" id="day" required></label>
+     <button id="query">查询</button><button id="today">今天</button>
+    </div>
+    <a class="button" id="export" hidden download>导出全天 CSV</a>
+   </div>
+   <p class="foot">按原批次和槽位查阅联测、复核结果。各频道显示标称功率、峰值（dBm）和已记录的仪器可靠性码。</p>
+   <p id="historyStatus" role="status"></p>
+   <div class="scroller">
+    <table id="historyTable" aria-label="按日联测及复核明细" hidden>
+     <thead><tr><th>时间 · 批号 / 触发 ID</th><th class="route">槽位 · 射频口</th><th class="tag">标签 ID</th><th class="num measure">电压 / V</th><th class="num measure">表观 Ω</th><th class="num power">CH 37<small>标称/峰值</small></th><th class="num power">CH 38<small>标称/峰值</small></th><th class="num power">CH 39<small>标称/峰值</small></th><th class="verdict">判定 / 码</th><th>说明</th><th>复核 · 二维码 / 重读 ID</th></tr></thead>
+     <tbody id="historyRows"></tbody>
+    </table>
+   </div>
+   <div class="pad spread" id="pager" hidden><span id="range" class="sub"></span>
+    <div class="actions"><button id="prev">上一页</button><button id="next">下一页</button></div>
+   </div>
+  </div>
+ </section>
+ <section class="grid" id="configView" hidden>
+  <form id="configForm" class="box pad">
+   <h2>八路共用限值</h2>
+   <p id="configHelp">请先关闭服务，再保存参数。</p>
+   <fieldset id="inputs" disabled>
+    <div class="inputs">
+     <label class="wide">电压判定依据<select id="voltage_mode">
+      <option value="">请选择工艺确认的电压口径</option>
+      <option value="baseline">整段基线电压</option>
+      <option value="sleep">各有效组的休眠电压</option>
+      <option value="minimum">各有效组的发射谷值</option>
+     </select></label>
+     <label>电压下限（含）V<input type="number" id="v_min" min="0" step="any"></label>
+     <label>电压上限（含）V<input type="number" id="v_max" min="0" step="any"></label>
+     <label>功率下限（含）dBm<input type="number" id="dbm_min" step="any"></label>
+     <label>功率上限（含）dBm<input type="number" id="dbm_max" step="any"></label>
+    </div>
+    <p>休眠电压和发射谷值取参与表观电阻计算的前 3–10 组有效脉冲，每组电压都须在限值内。表中优先显示越界值，均在范围内时显示最低值。</p>
+    <p>三个广播频道的标称功率和峰值均使用同一功率范围。</p>
+    <div class="flow">
+     <h2>PLC 与复核接口</h2>
+     <p>CCL 作为服务端，PLC 与复核端分别选择传输模式，使用不同端口。127.0.0.1 仅供本机调试。</p>
+     <div class="inputs">
+      <label class="wide">本机监听地址（网卡 IPv4）<input id="host" type="text" autocomplete="off" required></label>
+      <label>PLC 传输模式<select id="plc_protocol" required>
+       <option value="tcp">普通 TCP 文本（ASCII）</option>
+       <option value="tcp_binary">普通 TCP 二进制</option>
+       <option value="ws">WebSocket（令牌认证）</option>
+      </select></label>
+      <label>PLC 端口<input id="port" type="number" min="1" max="65535" step="1" required></label>
+      <label class="wide" id="plcIpLabel" hidden>允许接入的 PLC 客户端 IPv4<input id="plc_ip" type="text" maxlength="15" autocomplete="off"></label>
+     </div>
+     <div id="tcpGuide" hidden>
+      <p><b>仅限可信隔离网络。</b> PLC 主动连接 CCL，仅接受指定 IP 的一个连接，无令牌。断线重连后须重新授权。</p>
+      <p id="tcpFormat"></p>
+      <p id="tcpJson">文本模式也可发 <code>{"trigger":1}</code> 或 <code>{"trigger_id":"b1","trigger":1}</code>。回包仍为 8 个字符。带编号时可用同一 trigger_id 和 ack 数组确认，数组须逐位复制本批结果。</p>
+      <p>未授权时返回 LOCK，仅验证通信。收到 HOLD 时禁止放行。</p>
+      <p>固定长度确认报文由 ASCII 的 ACK 三字节紧跟原八字节结果组成。CCL 回 ASCII 的 ACK。均不加换行。</p>
+     </div>
+     <div class="inputs">
+      <label>复核传输模式<select id="verify_protocol" required>
+       <option value="tcp">普通 TCP 文本（UTF-8）</option>
+       <option value="ws">WebSocket（令牌认证）</option>
+      </select></label>
+      <label>复核端口<input id="verify_port" type="number" min="1" max="65535" step="1" required></label>
+      <label class="wide" id="verifyIpLabel" hidden>允许接入的复核客户端 IPv4（选填）<input id="verify_ip" type="text" maxlength="15" autocomplete="off" placeholder="留空时仅开启 PLC 端口"></label>
+     </div>
+     <div id="verifyGuide" hidden>
+      <p><b>留空不监听复核端。</b>填写后仅接受指定 IP 的一个连接，无令牌，仅限可信隔离网络。</p>
+      <p>每行发送复核号、首测批号、原槽位、二维码，例如 <code>V001,1,1,000000000001</code>。也可发单行 JSON。用 CR、LF 或 CRLF 结束，收到完整回复后再发下一条。</p>
+      <p>该示例在未授权时返回 <code>V001,LOCK</code>，回复以 CRLF 结束。只有完整匹配 <code>V001,MATCH</code> 才表示本次复核一致。MISMATCH 表示不一致，禁止放行。</p>
+     </div>
+     <div class="inputs">
+      <label>第九路射频口<select id="verify_rf" required></select></label>
+      <label class="wide" id="notifyLabel"><input id="verify_notify" type="checkbox" autocomplete="off">复核结果同时通知 PLC</label>
+     </div>
+     <div id="notifyGuide" hidden>
+      <p><b>报文格式待电气确认。</b>每次复核入库后，向已授权的 PLC 连接发一条结果。</p>
+      <p id="notifyFormat"></p>
+      <p>手动复核不通知。PLC 未收到通知时不得放行。</p>
+     </div>
+    </div>
+    <div class="flow">
+     <h2>喷码机地址</h2>
+     <p>保存地址不会连接喷码机。每次授权前，在「实时工位」单独勾选是否发送。</p>
+     <div class="inputs">
+      <label>喷码机 IPv4<input id="printer_host" type="text" maxlength="15" autocomplete="off" required></label>
+      <label>喷码机端口<input id="printer_port" type="number" min="1" max="65535" step="1" required></label>
+     </div>
+    </div>
+    <div class="actions"><button class="primary" id="save">保存参数</button><button type="button" id="restore">还原已保存值</button></div>
+   </fieldset>
+  </form>
+  <section class="box pad">
+   <div class="spread"><h2>接线与衰减</h2><a href="/setup" class="sub">设备设置</a></div>
+   <p>按逻辑槽位排列，显示对应的射频口、JS320 实际通道和衰减。第九路仅用于复核。</p>
+   <div class="ports" id="order"></div>
+   <p id="instruments"></p><p id="reference"></p>
+   <div class="flow">
+    <h2>已保存的接口</h2>
+    <p>授权前请核对设备和限值。离开网页不会自动撤销授权。</p>
+    <h3 id="plcTitle">PLC 端</h3><p class="endpoint" id="plcUrl"></p>
+    <p id="plcClient"></p>
+    <h3 id="verifyTitle">第九路复核端</h3><p class="endpoint" id="verifyUrl"></p>
+    <p id="verifyClient"></p>
+    <p id="notifyState"></p>
+    <p id="authHelp"></p>
+    <details id="credentials"><summary>本机查看连接令牌</summary>
+     <p>仅交给对应设备，勿放进截图或公开记录。</p>
+     <div id="keys"></div><p id="copyStatus" role="status"></p>
+    </details>
+   </div>
+   <div class="flow">
+    <h2>喷码机 · 已保存地址</h2>
+    <p id="savedPrinter" class="endpoint"></p>
+    <p>仅新 PLC 批次发送。合格发标签 ID，超限或未测到按原位跳过。八槽均未测到时整批不喷码。回执只表示收件，实际喷印须现场核对。</p>
+    <button class="compact danger" id="printerClear" disabled>清空喷码队列</button>
+    <p id="printerClearHelp"></p>
+   </div>
+  </section>
+ </section>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const rf=['RF1.1','RF1.2','RF1.3','RF1.4','RF1.5','RF2.1','RF2.2','RF2.3'];
+const limits=['v_min','v_max','dbm_min','dbm_max'];
+const modes={baseline:'整段基线',sleep:'各组休眠电压',minimum:'各组发射谷值'};
+const labels={PASS:'合格',FAIL:'不合格',HOLD:'待核',WAIT:'等待中',BUSY:'测量中',DONE:'待复位',ACK:'已确认',MATCH:'一致',MISMATCH:'不一致'};
+const clients=[['plc','PLC 端'],['verify','复核端']];
+const protocols={ws:'WebSocket',tcp:'普通 TCP 文本',tcp_binary:'普通 TCP 二进制'};
+function protocol(c){return c?.plc_protocol||'ws'}
+function isTcp(c){return ['tcp','tcp_binary'].includes(protocol(c))}
+function verifyTcp(c){return c?.verify_protocol==='tcp'}
+function verifyEnabled(c){return !verifyTcp(c)||Boolean(c.verify_ip)}
+function ninth(c){return c?.verify_rf||'RF2.4'}
+function notifyFormat(c){
+ const p=protocol(c);
+ return p==='tcp'?'3 个 ASCII 字符：V、原位置 1–8、结果 0 一致 / 1 不一致 / 2 待核。例如 V30 表示原位置 3 一致。不加换行。':
+  p==='tcp_binary'?'3 个字节：0x56、原位置 0x01–0x08、结果 0x00 一致 / 0x01 不一致 / 0x02 待核。':
+  'JSON 文本帧 {"verify":{…}}，字段与复核回复相同，以 state 为准。'
+}
+function validIPv4(ip){
+ const fields=ip.split('.');
+ return fields.length===4&&fields.every(v=>/^(0|[1-9]\d{0,2})$/.test(v)&&Number(v)<=255)&&Number(fields[0])>0&&Number(fields[0])<224
+}
+function samePlc(c,b){
+ return protocol(c)===protocol(b)&&(!isTcp(c)||c.plc_ip===b?.plc_ip)
+}
+function connected(s){
+ const g=s.gateway;
+ return Boolean(g.running&&g.plc&&g.session&&g.peer&&g.peer===s.config.plc_ip)
+}
+function resumeBatch(s){
+ const b=s.pending;
+ return b?.state==='DONE'&&!b.config?.manual&&!hasHold(b)&&isTcp(s.config)&&samePlc(s.config,b.config)
+}
+function tcpTrigger(c){return protocol(c)==='tcp_binary'?'单字节 0x01':'单字节 ASCII 1（0x31）'}
+let state,online=false,posting=false,refreshing=false,revision=0,editStamp,dirty=false;
+let historyVersion=0,page=1,notification;
+function el(parent,tag,text,cls=''){
+ const item=document.createElement(tag);
+ item.textContent=text??'';item.className=cls;parent.append(item);return item
+}
+function note(text){
+ clearTimeout(notification);$('notice').textContent=text;
+ notification=setTimeout(()=>$('notice').textContent='',4200)
+}
+function configured(c){return Boolean(modes[c?.voltage_mode])&&limits.every(k=>Number.isFinite(c[k]))}
+function formatLimits(c){
+ if(!configured(c))return '电压判定依据或限值未设全';
+ return modes[c.voltage_mode]+' '+c.v_min+' 至 '+c.v_max+' V · 三频道功率 '+c.dbm_min+' 至 '+c.dbm_max+' dBm（含边界）'
+}
+function stats(s){
+ const root=$('todayStats');root.replaceChildren();const title=el(root,'div');
+ el(title,'b','今日联测');el(title,'small',s.today).style.display='block';
+ const data=s.stats,judged=data.passed+data.failed;
+ const values={...data,judged,yieldPct:judged?(100*data.passed/judged).toFixed(1)+'%':'—'};
+ for(const [label,key,cls] of [['总数','total'],['已判','judged'],['合格','passed','ok'],['不合格','failed','ng'],['待核','hold','review'],['良率','yieldPct','ok']]){
+  const pair=el(root,'dl');el(pair,'dt',label);el(pair,'dd',values[key]??'—',cls);
+  if(key==='yieldPct')pair.title='合格数 ÷ 已判数。待核与测量中不计入。'
+ }
+}
+function badge(node,status,empty,code){
+ node.textContent=(labels[status]||empty)+(code==null?'':' · '+code);
+ node.className='pill '+(labels[status]?status:'idle')
+}
+function cell(tr,n,label,digits){
+ const td=el(tr,'td',Number.isFinite(n)?n.toFixed(digits):'—','num');
+ td.dataset.label=label;
+ if(Number.isFinite(n))td.title=label+'　'+n;
+ return td
+}
+function readings(tr,row){
+ const slot=el(tr,'td',row.slot+' · '+(row.port||'—'));
+ el(slot,'small',row.channel?'JS 通道 '+row.channel:'JS 通道待核');
+ el(tr,'td',row.tag_id||'—','code');
+ const volts=cell(tr,row.volts,'电压 / V',4);
+ if(row.voltages?.length)volts.title='判定电压 / V　'+row.voltages.join('、');
+ const resistance=cell(tr,row.ohms,'表观电阻 / Ω',3);
+ if(Number.isInteger(row.pulse_sets))el(resistance,'small',row.pulse_sets+' 组');
+ for(const ch of [37,38,39]){
+  const power=cell(tr,row.power_dbm?.[ch],'CH '+ch+' / dBm',2),peak=row.peak_power_dbm?.[ch];
+  if(Number.isFinite(peak)){el(power,'small',peak.toFixed(2));power.title+=' · 峰值 '+peak}
+  const reading=row.rf_channels?.find(c=>c.channel===ch);
+  if(reading){
+   const code=el(power,'small','','rfReading');
+   const label=reading.tag_id?'码 0 · 已读':reading.message||'—';
+   for(const phrase of label.split(/(?=无有效广播|（码 | · 未测到)/))el(code,'span',phrase);
+   if(!reading.tag_id&&reading.reliability!=null)code.classList.add('ng');
+   code.title='CH '+ch+' · '+label
+  }
+ }
+ const td=el(tr,'td');
+ if(row.status)badge(el(td,'span'),row.status,'未知',row.code);
+ else td.textContent='—';
+ const reason=el(tr,'td',row.reason||'—','sub');
+ for(const c of row.rf_channels||[]){
+  if(c.temperature_ids&&!c.power_unavailable)el(reason,'small','CH '+c.channel+' 温度告警 99 · 诊断 ID '+(c.temperature_ids.join('、')||'未读到'),'ng')
+ }
+}
+function hasHold(batch){return batch?.rows?.some(r=>r.status==='HOLD')}
+function showBatch(s){
+ const b=s.pending||s.latest,c=b?.config||s.config;
+ $('batch').textContent=(b?'第 '+b.cycle+' 批 · ':'')+'八路电压与蓝牙联测';
+ badge($('phase'),b?.state,'暂无批次');
+ if(b?.state==='DONE'&&!hasHold(b))$('phase').textContent='待 PLC 确认';
+ if(b?.state==='ACK'&&(hasHold(b)||c.manual))$('phase').textContent='已处理';
+ $('trigger').textContent=b?['触发 ID '+b.trigger_id,b.started?.replace('T',' '),Number.isFinite(b.elapsed_ms)?b.elapsed_ms+' ms':''].filter(Boolean).join('　'):'等待首批触发';
+ const root=$('liveRows');root.replaceChildren();
+ rf.forEach((port,i)=>{
+  const row=b?.rows?.find(r=>r.slot===i+1);
+  readings(el(root,'tr'),row||{slot:i+1,port,channel:c.order?.[i]})
+ });
+ $('batchLimits').textContent=(b?'本批判限　':'当前判限　')+formatLimits(c);
+ $('batchFolder').textContent=b?.folder?'记录目录　'+b.folder:''
+}
+function showNinth(s){
+ const port=ninth(s.config),v=s.verification;
+ $('ninthTitle').textContent='第九路复核 · '+port;
+ $('ninthPort').textContent=v?.port&&v.port!==port?port+'（上次复核 '+v.port+'）':port
+}
+function showVerification(v){
+ badge($('verifyState'),v?.state,'待复核');
+ $('verifyWhen').textContent=v?'第 '+v.cycle+' 批 · 槽 '+v.slot:'尚无复核记录';
+ $('verifyWhen').title=v?.request_id||'';
+ $('verifyQr').textContent=v?.qr||'—';$('expected').textContent=v?.expected||'—';$('reread').textContent=v?.tag_id||'—';
+ $('verifyReason').textContent=v?.reason||'';$('verifyReason').title=v?.folder||''
+}
+function deviceNames(cfg){
+ const serials=Object.values(cfg.serials||{}).filter(Boolean).join(' / ');
+ return 'CMP180 '+(cfg.cmp_ip||'未设置')+' · '+(cfg.board||'切换板')+' '+(cfg.switch_ip||'未设置')+' · JS320 '+(serials||'未设置')
+}
+function currentInfo(cfg){
+ return '参考电流 '+(cfg.reference_ma??'—')+' mA · 表观电阻上限 '+(cfg.resistance_max_ohm??'—')+' Ω'
+}
+function channels(s){
+ const root=$('order');root.replaceChildren();
+ rf.forEach((port,i)=>{
+  const n=s.config.order?.[i],loss=s.cfg.attenuation_db?.[n],card=el(root,'div');
+  el(card,'small','槽 '+(i+1)+' · '+port);
+  el(card,'b',n?'JS 通道 '+n:'通道待核');
+  el(card,'small',Number.isFinite(loss)?loss+' dB':'衰减待核',Number.isFinite(loss)?'':'review')
+ });
+ const card=el(root,'div');
+ el(card,'small','第九路 · '+ninth(s.config));el(card,'b','仅读码复核');el(card,'small','0 dB · 不测电压');
+ $('instruments').textContent=deviceNames(s.cfg);
+ $('reference').textContent=currentInfo(s.cfg)+'。表观电阻由压降和参考电流估算。'
+}
+rf.forEach((port,i)=>$('slot').add(new Option((i+1)+' · '+port,i+1)));
+function protocolFields(){
+ const c={plc_protocol:$('plc_protocol').value},tcp=isTcp(c);
+ $('verifyIpLabel').hidden=$('verifyGuide').hidden=$('verify_protocol').value!=='tcp';
+ $('notifyGuide').hidden=!$('verify_notify').checked;$('notifyFormat').textContent=notifyFormat(c);
+ $('plcIpLabel').hidden=$('tcpGuide').hidden=!tcp;
+ $('plc_ip').required=tcp;
+ $('tcpJson').hidden=protocol(c)!=='tcp';
+ if(tcp){
+  const result=protocol(c)==='tcp_binary'?'8 个字节，每字节 0x00 或 0x01':'8 个 ASCII 字符，每位为 0 或 1';
+  $('tcpFormat').textContent='PLC 发送'+tcpTrigger(c)+'。授权后，CCL 按槽位 1–8 返回 '+result+'。'
+ }
+}
+function printerFields(c){
+ return {printer_host:c.printer_host??'192.168.8.66',printer_port:c.printer_port??5300}
+}
+function printerAddress(c){
+ const p=printerFields(c);
+ return p.printer_host+':'+p.printer_port
+}
+function printerReceipt(record){
+ if(!record)return '尚无发送记录。喷码接口尚未实机验证。';
+ const batch=record.cycle?'第 '+record.cycle+' 批':'清空喷码队列';
+ const target=record.host&&record.port?record.host+':'+record.port:'';
+ const count=record.total>0?'收到回执 '+record.accepted+' / '+record.total:'';
+ const label={SENDING:'发送中',RECEIVED:'已收件',HOLD:'待核',RESOLVED:'已核对'};
+ return [batch,target,label[record.state]||record.state,count,record.message].filter(Boolean).join(' · ')
+}
+function showPrinter(s,prev){
+ const target=printerAddress(s.config);
+ $('printerTarget').textContent=$('savedPrinter').textContent=target+(s.printer_saved?'':'（待保存）');
+ if(!prev||prev.armed||s.armed||s.printer?.blocked||!s.printer_saved||printerAddress(prev.config)!==target||
+    (prev.gateway.connection&&prev.gateway.connection!==s.gateway.connection)||
+    (prev.gateway.running&&!s.gateway.running)||(prev.gateway.session&&prev.gateway.session!==s.gateway.session)){
+  $('printEnable').checked=s.armed&&s.print_enabled===true
+ }
+ $('printerLast').textContent=printerReceipt(s.printer?.last)
+}
+function printerLocks(s,blocked){
+ const check=$('printEnable'),p=s.printer,hold=!!p?.blocked,live=s.armed&&s.print_enabled;
+ const idle=!blocked&&!s.gateway.running&&!s.armed&&!dirty;
+ const sending=hold&&p.last?.state==='SENDING';
+ check.disabled=blocked||dirty||s.armed||hold||!p||!s.printer_saved;
+ const selected=!check.disabled&&check.checked;
+ $('printPanel').classList.toggle('blocked',hold&&!sending);
+ $('printerState').textContent=!online?'状态未知':sending?'发送中':hold?'喷码待核':live?'已授权发送':selected?'待授权':'未启用';
+ $('printerState').className='pill '+(sending?'BUSY':hold?'HOLD':live?'PASS':selected?'BUSY':'idle');
+ $('printerHelp').textContent=sending?'等待喷码软件回执，请勿重发。':
+  hold?'请先关闭服务，核对实物和喷码队列，确认后再复位待核批次。核对不会重发。':
+  !s.printer_saved?'如需喷码，请先在「参数与接口」核对并保存地址。':
+  selected&&(!s.gateway.plc||!s.gateway.connection)?'选择喷码后，PLC 连接成功才可授权。':
+  live||selected?'仅新 PLC 批次发送。回执不代表喷印成功，尚未实机验证。':'';
+ $('printerResolve').hidden=!hold||sending;
+ $('printerResolve').disabled=!idle||!hold||sending||!p?.last?.key;
+ $('printerClear').disabled=!idle||!p||hold||!!s.pending||!s.printer_saved;
+ $('printerClearHelp').textContent=sending?'请等待喷码回执。':hold?'请先核对喷码记录并解除阻塞。':s.pending?'请先处理本批待核项或等待 PLC 确认。':
+  !s.printer_saved?'请先核对并保存喷码机地址。':
+  dirty?'请先保存或还原地址。':'须关闭服务、撤销授权并等待空闲。清空后，设备中尚未喷印的任务将丢失。'
+}
+$('printEnable').onchange=locks;
+function loadConfig(s){
+ for(const k of [...limits,'voltage_mode','host','port','verify_port','plc_ip','verify_ip'])$(k).value=s.config[k]??'';
+ for(const [key,value] of Object.entries(printerFields(s.config)))$(key).value=value;
+ $('verify_protocol').value=s.config.verify_protocol||'ws';
+ if(!$('verify_rf').options.length)for(const port of s.verify_ports||[ninth(s.config)])$('verify_rf').add(new Option(port,port));
+ $('verify_rf').value=ninth(s.config);$('verify_notify').checked=s.config.verify_notify===true;
+ $('plc_protocol').value=protocol(s.config);protocolFields();
+ editStamp=s.stamp;dirty=false
+}
+$('configForm').oninput=()=>{dirty=true;$('printEnable').checked=false;protocolFields();locks()};
+$('restore').onclick=()=>{loadConfig(state);$('error').textContent='';locks()};
+function maskKeys(){
+ $('copyStatus').textContent='';
+ for(const [role] of clients){$(role+'Key').value='';$(role+'Show').textContent='显示'}
+}
+function keyFor(role){
+ if(!online||!state?.gateway.running||(role==='plc'?isTcp(state.config):verifyTcp(state.config)))return '';
+ return state.gateway[role+'_token']
+}
+for(const [role,title] of clients){
+ const div=el($('keys'),'div','','secret'),input=el(el(div,'label',title),'input');
+ div.id=role+'Credentials';
+ input.id=role+'Key';input.readOnly=true;input.autocomplete='off';input.placeholder='已隐藏';
+ const show=el(div,'button','显示'),copy=el(div,'button','复制');
+ show.id=role+'Show';copy.id=role+'Copy';
+ show.onclick=()=>{input.value=input.value?'':keyFor(role);show.textContent=input.value?'隐藏':'显示'};
+ copy.onclick=async()=>{
+  const key=keyFor(role);if(!key)return;
+  try{await navigator.clipboard.writeText(key);$('copyStatus').textContent=title+'令牌已复制。'}
+  catch{$('copyStatus').textContent='复制失败，请显示后手动复制。'}
+ }
+}
+$('credentials').ontoggle=()=>{if(!$('credentials').open)maskKeys()};
+document.addEventListener('visibilitychange',()=>{if(document.hidden)maskKeys()});
+function locks(){
+ if(!state)return;
+ const s=state,running=s.gateway.running,blocked=posting||!online||s.busy;
+ const conflict=dirty&&editStamp!==s.stamp,pending=s.pending;
+ const tcp=isTcp(s.config),mismatch=!!pending&&!samePlc(s.config,pending.config);
+ const printBlocked=s.printer?.blocked===true;
+ const notReady=blocked||dirty||!!s.ready||!configured(s.config)||printBlocked;
+ printerLocks(s,blocked);
+ $('listen').hidden=running;$('close').hidden=!running;
+ $('listen').disabled=blocked||dirty||mismatch||(tcp&&!s.config.plc_ip);$('close').disabled=blocked;
+ $('arm').hidden=s.armed;$('disarm').hidden=!s.armed;
+ $('arm').disabled=notReady||!running||(tcp&&!connected(s))||Boolean(pending&&!resumeBatch(s))||
+  ($('printEnable').checked&&(!s.gateway.plc||!s.gateway.connection));
+ $('arm').title=tcp&&!connected(s)?'请先连接已指定的 PLC 客户端':s.ready||'';
+ $('disarm').disabled=posting||!online;
+ $('manual').disabled=notReady||!!pending||running||s.armed;
+ $('manual').title=running?'关闭服务后可手动联测':s.ready||'';
+ $('reset').hidden=!(pending?.state==='DONE'&&hasHold(pending));
+ $('reset').disabled=blocked||s.armed||printBlocked;
+ $('reset').title=printBlocked?'请先核对实物与喷码队列':s.armed?'请先撤销触发授权':'核对并处理本批待核项';
+ $('verifyInputs').disabled=blocked||running||dirty||s.armed||printBlocked;
+ $('verifyHelp').textContent=running?'关闭服务后可手动复核。':dirty?'请先保存或还原参数。':'请保留二维码原文，未识别时填写 NA。';
+ $('inputs').disabled=blocked||running||s.armed;
+ $('plc_protocol').disabled=$('plc_ip').disabled=!!pending&&!mismatch;
+ $('save').disabled=conflict;
+ $('configHelp').textContent=conflict?'另一窗口已修改设置。请还原已保存值后再编辑。':
+  running?'关闭服务后可编辑。':dirty?'有未保存的修改。请先保存或还原。':'仅联调通信时，电压依据和四项限值可全部留空。实测前须填全。';
+ $('plcCredentials').hidden=tcp;
+ $('verifyCredentials').hidden=verifyTcp(s.config);
+ $('credentials').hidden=tcp&&verifyTcp(s.config);
+ for(const [role] of clients){
+  $(role+'Show').disabled=$(role+'Copy').disabled=!keyFor(role);
+  $(role+'Key').placeholder=keyFor(role)?'已隐藏':'开启服务后生成'
+ }
+}
+function dot(id,value,label){$(id).classList.toggle('on',value===true);$(id).textContent=label}
+function showVerify(s,address){
+ const c=s.config,g=s.gateway,tcp=verifyTcp(c),enabled=verifyEnabled(c);
+ const host=address.host+':'+address.verify_port;
+ $('verifyTitle').textContent='第九路复核端 · '+ninth(c)+' · '+(tcp?'普通 TCP 文本':'WebSocket');
+ $('notifyState').textContent=c.verify_notify?'复核结果同时通知 PLC。'+notifyFormat(c):'复核结果只回复核端，不通知 PLC。';
+ $('verifyUrl').textContent=!enabled?'未启用':tcp?host:'ws://'+host+'/verify';
+ $('verifyClient').textContent=!enabled?'复核来源 IPv4 留空，仅开启 PLC 端口。':
+  tcp?'仅允许 '+c.verify_ip+' 主动连接，单连接，无令牌。':'';
+ $('verifyStatus').hidden=!tcp||!enabled;
+ if(!tcp||!enabled)return;
+ $('verifyListen').textContent='复核 TCP · '+(g.running?'监听中 ':'未监听 ')+host;
+ $('verifyPeer').textContent=g.verify&&g.verify_peer?'复核端已连接 '+g.verify_peer:'允许接入 '+c.verify_ip;
+ $('verifyPeer').className=g.verify?'ok wrap':'wrap';
+ $('verifyNote').textContent='最近复核通信　'+(g.verify_note||'暂无记录')
+}
+function showInterfaces(s){
+ const c=s.config,g=s.gateway,tcp=isTcp(c),address=g.running?g:c;
+ const host=address.host+':'+address.port,mode=protocols[protocol(c)];
+ $('plcTitle').textContent='PLC 端 · '+mode;
+ $('plcUrl').textContent=tcp?host:'ws://'+host+'/plc';
+ $('plcClient').textContent=!tcp?'':c.plc_ip?'仅允许 '+c.plc_ip+' 主动连接，单连接，无令牌。':'请填写 PLC 客户端 IPv4。';
+ showVerify(s,address);
+ $('authHelp').textContent=tcp&&verifyTcp(c)?'':
+  (tcp?'仅复核端使用令牌':verifyTcp(c)?'仅 PLC 端使用令牌':'请分别使用对应令牌')+'，认证头为 Authorization: Bearer <令牌>。';
+ $('tcpStatus').hidden=!tcp;
+ if(!tcp)return;
+ $('tcpListen').textContent='PLC '+mode+' · '+(g.running?'监听中 ':'未监听 ')+host;
+ $('tcpPeer').textContent=g.plc&&g.peer?'PLC 已连接 '+g.peer:c.plc_ip?'允许接入 '+c.plc_ip:'尚未指定 PLC 来源';
+ $('tcpPeer').className=connected(s)?'ok wrap':'wrap';
+ $('tcpNote').textContent='最近通信　'+(g.tcp_note||'暂无记录');
+ let hint;
+ if(!c.plc_ip)hint='请在「参数与接口」填写并保存 PLC 客户端 IPv4，再开启服务。';
+ else if(hasHold(s.pending))hint='本批 HOLD，禁止放行。请先核对八个位置。';
+ else if(resumeBatch(s)){
+  const step=s.armed?'':connected(s)?'重新授权后，':'由原 PLC 重连并重新授权后，';
+  hint='请核对第 '+s.pending.cycle+' 批原件，保持位置。'+step+'PLC 可重发原触发报文取回本批结果。收到结果后发 ACK 紧跟原八字节确认。'
+ }else if(s.armed)hint='已授权真实测量。连接断开后须重新授权。';
+ else hint='仅联调通信时保持未授权。PLC 发'+tcpTrigger(c)+'，收到 LOCK 表示通信正常。断线重连后须重新授权。';
+ $('tcpHint').textContent=hint
+}
+function render(s){
+ const prev=state,g=s.gateway,c=s.config;
+ if(prev&&prev.token!==s.token){location.reload();return}
+ if(protocol(prev?.config)!==protocol(c)||verifyTcp(prev?.config)!==verifyTcp(c)||
+    clients.some(([role])=>prev?.gateway[role+'_token']!==g[role+'_token']))maskKeys();
+ state=s;online=true;$('connection').textContent='';
+ if(!dirty&&(!prev||editStamp!==s.stamp))loadConfig(s);
+ $('version').textContent=s.version;$('warning').textContent=s.warning||'';
+ dot('ws',g.running,g.running?'服务已开启':'服务已关闭');
+ dot('plc',g.plc,g.plc?'PLC 已连接':'PLC 未连接');
+ dot('verify',g.verify,!verifyEnabled(c)?'复核端未启用':g.verify?'复核端已连接':'复核端未连接');
+ $('mode').textContent=s.armed?'已授权外部触发':g.running?'服务已开启 · 未授权触发':'服务已关闭';
+ $('mode').className=s.armed?'review':'';
+ $('equipment').textContent=s.busy?'正在测量，请勿操作仪器':deviceNames(s.cfg);
+ const tips=[s.message,s.ready];
+ if(!configured(c))tips.push('仅联调通信。实测前请在「参数与接口」确认电压依据和四项限值。');
+ if(s.armed)tips.push('离开网页不会撤销授权。');
+ if(s.pending&&!samePlc(c,s.pending.config))tips.push('未确认批次须使用原协议和原 PLC 地址，请核对接口参数。');
+ else if(s.pending?.state==='DONE')tips.push(hasHold(s.pending)?'下一批需等待复位。':'等待 PLC 回送八位结果确认。');
+ $('message').textContent=[...new Set(tips.filter(Boolean))].join('　');
+ showInterfaces(s);showPrinter(s,prev);
+ if(!$('day').value&&historyVersion===0)$('day').value=s.today;
+ if(!prev||prev.today!==s.today||JSON.stringify(prev.stats)!==JSON.stringify(s.stats))stats(s);
+ if(!prev||prev.stamp!==s.stamp)channels(s);
+ const batchKey=v=>JSON.stringify([v.latest,v.pending,v.config]);
+ if(!prev||batchKey(prev)!==batchKey(s))showBatch(s);
+ if(!prev||JSON.stringify(prev.verification)!==JSON.stringify(s.verification))showVerification(s.verification);
+ showNinth(s);
+ locks()
+}
+async function request(action,data){
+ const options={cache:'no-store'};
+ if(data)Object.assign(options,{method:'POST',headers:{'Content-Type':'application/json','X-Panel':state.token},body:JSON.stringify(data)});
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),action==='state'?8000:30000);
+ try{
+  const response=await fetch('/m1/'+action,{...options,signal:controller.signal});
+  if(!response.headers.get('content-type')?.includes('json'))throw new Error('请核对工位并从「蓝牙与电压联测」重新进入一号机工作台。');
+  const result=await response.json();
+  if(!response.ok)throw new Error(result.error||'本机工作台请求失败');
+  return result
+ }finally{clearTimeout(timer)}
+}
+async function refresh(){
+ if(posting||refreshing)return;
+ refreshing=true;const version=++revision;
+ try{
+  const next=await request('state');
+  if(version===revision)render(next)
+ }catch(e){
+  if(version!==revision)return;
+  online=false;$('printEnable').checked=false;maskKeys();locks();
+  for(const id of ['ws','verify','plc'])dot(id,false,{ws:'服务未知',verify:'复核端未知',plc:'PLC 未知'}[id]);
+  $('mode').textContent='连接中断 · 状态未知';$('message').textContent='';$('equipment').textContent='';
+  $('tcpStatus').hidden=$('verifyStatus').hidden=true;
+  $('connection').textContent='实时数据已暂停，保留上次快照。请核实服务与授权状态。'+e.message
+ }finally{refreshing=false}
+}
+async function send(action,data={},success=''){
+ if(!online||posting)return;
+ posting=true;revision++;locks();$('error').textContent='';note('');
+ try{
+  if(action==='arm'&&data.print_enabled){
+   const now=await request('state');
+   if(now.token!==state.token||now.stamp!==state.stamp||!now.gateway.running||!now.gateway.plc||
+      !data.printer_connection||now.gateway.connection!==data.printer_connection||
+      !now.printer_saved||now.printer?.blocked||printerAddress(now.config)!==printerAddress(data)){
+    render(now);
+    throw new Error('PLC 连接或设置已变化，已取消本次喷码授权。')
+   }
+  }
+  const next=await request(action,{...data,confirmed:true,stamp:action==='save'?editStamp:state.stamp});
+  if(action==='save')loadConfig(next);
+  render(next);
+  if(action==='verify')$('verifyForm').reset();
+  note(success)
+ }catch(e){
+  $('error').textContent=e.message+' 请先核对当前状态，避免重复触发。'
+ }finally{posting=false;locks();refresh()}
+}
+$('configForm').onsubmit=e=>{
+ e.preventDefault();
+ if($('inputs').disabled||$('save').disabled)return;
+ const c={host:$('host').value.trim(),port:$('port').valueAsNumber,verify_port:$('verify_port').valueAsNumber,
+          plc_protocol:$('plc_protocol').value,plc_ip:$('plc_ip').value.trim(),
+          verify_protocol:$('verify_protocol').value,verify_ip:$('verify_ip').value.trim(),
+          verify_rf:$('verify_rf').value,verify_notify:$('verify_notify').checked,
+          printer_host:$('printer_host').value.trim(),printer_port:$('printer_port').valueAsNumber,
+          voltage_mode:$('voltage_mode').value,order:state.config.order};
+ if(!isTcp(c))c.plc_ip='';
+ if(!verifyTcp(c))c.verify_ip='';
+ for(const k of limits)c[k]=$(k).value===''?null:$(k).valueAsNumber;
+ const blank=c.voltage_mode===''&&limits.every(k=>c[k]===null);
+ if(!blank&&(!configured(c)||c.v_min>=c.v_max||c.dbm_min>=c.dbm_max)){
+  $('error').textContent='请填全电压依据和四项限值，下限须低于上限。仅联调通信时可全部留空。';return
+ }
+ if(!validIPv4(c.host)){$('error').textContent='请填写本机监听网卡的 IPv4 地址。';return}
+ if(!validIPv4(c.printer_host)||!Number.isInteger(c.printer_port)||c.printer_port<1||c.printer_port>65535){
+  $('error').textContent='请核对喷码机 IPv4 地址和端口（1 至 65535）。';return
+ }
+ if(c.host===c.printer_host&&[c.port,c.verify_port].includes(c.printer_port)){
+  $('error').textContent='喷码机地址和端口不能指向本机 PLC 或复核接口。';return
+ }
+ if(isTcp(c)&&!validIPv4(c.plc_ip)){$('error').textContent='请填写允许接入的 PLC 客户端 IPv4 地址。';return}
+ if(c.verify_ip&&!validIPv4(c.verify_ip)){$('error').textContent='请填写允许接入的复核客户端 IPv4 地址，留空不启用。';return}
+ if(state.pending&&!samePlc(c,state.pending.config)){$('error').textContent='上批未确认，请保留原 PLC 传输模式和地址。';return}
+ if(c.port===c.verify_port){$('error').textContent='PLC 和复核端须分别使用不同的监听端口。';return}
+ send('save',{config:c},blank?'接口参数已保存，仅可联调通信。':'八路限值与接口参数已保存。')
+};
+$('listen').onclick=()=>{
+ const c=state.config,tcp=isTcp(c),check=verifyTcp(c);
+ const lines=['确认在 '+c.host+' 开启服务？','PLC 端口 '+c.port+' · '+protocols[protocol(c)]];
+ if(tcp)lines.push('仅允许 PLC '+c.plc_ip+' 单连接，无令牌。');
+ if(verifyEnabled(c)){
+  lines.push('复核端口 '+c.verify_port+' · '+(check?'普通 TCP 文本':'WebSocket'));
+  if(check)lines.push('仅允许复核端 '+c.verify_ip+' 单连接，无令牌。')
+ }else lines.push('复核端未启用，仅开启 PLC 端口。');
+ lines.push(tcp||(check&&verifyEnabled(c))?'请确认使用可信隔离网络。':'请确认监听地址属于受信任的网络。','开启服务不会授权测量。');
+ if(confirm(lines.join('\n')))send('listen')
+};
+$('close').onclick=()=>{
+ const c=state.config,keys=verifyTcp(c)&&isTcp(c)?'。':'，本次令牌随即失效。';
+ if(confirm('关闭服务并撤销触发授权？所有外部连接将断开'+keys))send('close')
+};
+function confirmRun(external){
+ const {config:c,cfg}=state;
+ const scope=verifyEnabled(c)?'真实联测和 '+ninth(c)+' 复核':'真实联测';
+ const review=[external?'确认授权外部请求触发'+scope+'？':'确认立即执行一次真实八路联测？',
+  deviceNames(cfg),'槽 1–8 依次对应 JS 通道 '+c.order.join(' → '),formatLimits(c),currentInfo(cfg),'',
+  '我已核对实物、接线、衰减、限值和参考电流，确认切换板、JS320 和 CMP180 空闲并独占。',
+  '允许复位并重新配置 CMP180，关闭和切换板卡通道，使用 JS320 采集电压。'];
+ if(external&&isTcp(c)){
+  review.push('PLC 仅授权当前连接 '+state.gateway.peer+'（'+protocols[protocol(c)]+'）。PLC 断线后须重新授权。');
+  if(resumeBatch(state))review.push('请确认第 '+state.pending.cycle+' 批原件未移动。PLC 可重取该批结果，确认后才可触发下一批。')
+ }
+ if(external&&verifyTcp(c)&&c.verify_ip)review.push('允许复核端 '+c.verify_ip+' 通过普通 TCP 请求 '+ninth(c)+' 复核。');
+ if(external&&verifyEnabled(c)&&c.verify_notify)review.push('复核结果同时通知 PLC（格式待电气确认）。');
+ if(external)review.push('PLC 批未测到按 1 返回，八槽均未测到时返回 11111111。离开页面不会撤销授权。');
+ return confirm(review.join('\n'))
+}
+$('arm').onclick=()=>{
+ if($('arm').disabled)return;
+ const auth=isTcp(state.config)?{session:state.gateway.session}:{};
+ const print=$('printEnable').checked&&!$('printEnable').disabled;
+ const connection=state.gateway.connection;
+ if(!confirmRun(true))return;
+ if(print){
+  const review=['确认本次授权向喷码机 '+printerAddress(state.config)+' 发送数据？',
+   '合格发标签 ID，超限或未测到按原位发跳过指令。八槽均未测到时不发喷码指令。重取原批结果不会重发。',
+   '回执不代表喷印成功，尚未实机验证。请核对目标设备、实物和队列。喷码异常时整批 HOLD。'];
+  if(!confirm(review.join('\n')))return;
+  Object.assign(auth,{print_enabled:true,printer_connection:connection},printerFields(state.config))
+ }
+ $('printEnable').checked=false;
+ send('arm',auth)
+};
+$('manual').onclick=()=>{if(!$('manual').disabled&&confirmRun(false))send('manual')};
+$('disarm').onclick=()=>send('disarm');
+$('printerResolve').onclick=()=>{
+ if($('printerResolve').disabled)return;
+ const last=state.printer.last;
+ const review=['确认已核对喷码记录、设备队列和实物？',printerReceipt(last),
+  '请先排除漏喷、重喷或错位。此操作只解除喷码阻塞，不重发数据，也不会复位待核批次。'];
+ if(confirm(review.join('\n')))send('printer_resolve',{key:last.key},'喷码记录已核对，未重发数据。')
+};
+$('printerClear').onclick=()=>{
+ if($('printerClear').disabled)return;
+ const saved=printerFields(state.config),target=printerAddress(saved),phrase='清空喷码队列';
+ if(!confirm('确认清空喷码机 '+target+' 的队列？\n设备中所有尚未喷印的任务将丢失，无法撤销。请先核对目标设备和实物。'))return;
+ const text=prompt('即将清空 '+target+' 的待喷印任务。请输入“'+phrase+'”确认。');
+ if(text===null)return;
+ if(text!==phrase){$('error').textContent='确认文字不匹配，未发送清空指令。';return}
+ send('printer_clear',{...saved,confirm:phrase})
+};
+$('reset').onclick=()=>{
+ if($('reset').disabled)return;
+ const b=state.pending;
+ if(b?.state==='DONE'&&!state.armed&&confirm('第 '+b.cycle+' 批 · '+b.trigger_id+'\n已核对八槽结果并处理待核样品，确认人工复位？复位保留原判定，并允许后续批次。'))send('reset',{trigger_id:b.trigger_id})
+};
+$('verifyForm').onsubmit=e=>{
+ e.preventDefault();
+ if($('verifyInputs').disabled)return;
+ const qr=$('qr').value,cycle=$('cycle').valueAsNumber,slot=Number($('slot').value);
+ if(!qr||qr!==qr.trim()||[...qr].length>256||/[\u0000-\u001f\u007f-\u009f]/.test(qr)){
+  $('error').textContent='二维码应为 1 至 256 个可打印字符，不能含首尾空白。未识别请填写 NA。';return
+ }
+ const port=ninth(state.config);
+ const review=['确认使用第九路 '+port+' 进行真实复核？','第 '+cycle+' 批 · 槽 '+slot+' · 二维码 '+qr,
+  '请确认样品、批号和槽位正确，CMP180 '+state.cfg.cmp_ip+' 空闲并独占。','允许复位并重新配置 CMP180，在 '+port+' 重新读取标签 ID。'];
+ if(confirm(review.join('\n')))send('verify',{cycle,slot,qr})
+};
+function historyRows(rows){
+ const root=$('historyRows');root.replaceChildren();
+ for(const r of rows){
+  const tr=el(root,'tr'),stamp=el(tr,'td',r.started.slice(11,19)+' · 第 '+r.cycle+' 批');
+  el(stamp,'small',r.trigger_id);stamp.title=r.started;
+  readings(tr,r);
+  const td=el(tr,'td');
+  if(!r.verify_state){el(td,'small','未复核');continue}
+  badge(el(td,'span'),r.verify_state,'未知');
+  el(td,'small','码　'+(r.qr||'—'));el(td,'small','ID　'+(r.reread||'—'));
+  if(r.verify_reason)el(td,'small',r.verify_reason);
+  td.title=[r.checked_at,r.request_id,r.verify_folder].filter(Boolean).join(' · ')
+ }
+}
+async function historyFor(n){
+ const id=++historyVersion,day=$('day').value;
+ for(const key of ['historyTable','pager','export'])$(key).hidden=true;
+ if(!day){$('historyStatus').textContent='请选择联测日期。';return}
+ $('historyStatus').textContent='正在读取当日记录…';
+ try{
+  const result=await request('history?day='+encodeURIComponent(day)+'&page='+n);
+  if(id!==historyVersion)return;
+  page=result.page;
+  $('historyStatus').textContent=result.rows.length?'':'该日暂无联测记录。';
+  if(!result.rows.length)return;
+  historyRows(result.rows);$('historyTable').hidden=$('export').hidden=$('pager').hidden=false;
+  $('export').href='/m1/export?day='+encodeURIComponent(day);
+  $('range').textContent='共 '+result.total+' 条　·　第 '+page+' / '+result.pages+' 页';
+  $('prev').disabled=page<=1;$('next').disabled=page>=result.pages
+ }catch(e){if(id===historyVersion)$('historyStatus').textContent=e.message}
+}
+$('query').onclick=$('day').onchange=()=>historyFor(1);
+$('today').onclick=()=>{if(state){$('day').value=state.today;historyFor(1)}};
+$('prev').onclick=()=>historyFor(page-1);$('next').onclick=()=>historyFor(page+1);
+for(const tab of $('tabs').children)tab.onclick=()=>{
+ for(const item of $('tabs').children){
+  $(item.dataset.view).hidden=item!==tab;
+  if(item===tab)item.setAttribute('aria-current','page');else item.removeAttribute('aria-current')
+ }
+ $('credentials').open=false;maskKeys();
+ if(tab.dataset.view==='historyView')historyFor(1)
+};
+refresh();setInterval(refresh,1000);
+</script>
+</html>

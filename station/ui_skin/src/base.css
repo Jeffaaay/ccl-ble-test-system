@@ -1,0 +1,17 @@
+/* ---- shared by every page ---- */
+body{background:#fff;color:var(--g900);font-family:var(--font);letter-spacing:.02em}
+header{background:#fff;color:var(--g900);border-bottom:1px solid var(--g420)}
+h1,h2,h3{color:var(--g900);font-weight:700}
+!![hidden]{display:none!important}
+
+/* the exit button is created by a shared script with inline colours meant for the dark header */
+!!#exitDesk{color:var(--k)!important;border:1px solid var(--k)!important;background:#fff!important;border-radius:6px!important;font-weight:700!important;font-size:13px!important;padding:3px 10px!important;min-height:0!important;line-height:1.5!important;margin-left:16px!important;font-family:var(--font)!important}
+!!#exitDesk:hover{background:var(--k200)!important;color:var(--kh)!important}
+
+/* focus ring */
+!!:focus-visible{outline:4px solid #000;outline-offset:2px;box-shadow:0 0 0 2px var(--y300)}
+
+/* skin controls */
+!!#uiSkinNotes{font:700 13px/1 var(--font);letter-spacing:.02em;color:var(--k);background:transparent;border:0;border-radius:6px;padding:6px 8px;margin-left:12px;min-height:0;min-width:0;cursor:pointer;text-decoration:underline;text-underline-offset:3px;box-shadow:none;display:inline-flex;width:auto}
+!!#uiSkinNotes:hover{background:var(--k50);color:var(--kh);text-decoration-thickness:3px}
+!!#uiSkinNotes[aria-pressed="true"]{background:var(--k50)}

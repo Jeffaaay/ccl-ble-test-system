@@ -87,7 +87,7 @@ class Window:
             raise ValueError(f"{self.serial}  电压数据含无效值，不能计算有效波形")
 
 
-def select_devices(paths, serials):
+def select_devices(paths, serials, *, single=False):
     devices = {}
     for path in paths:
         match = re.fullmatch(r"u/js320/([a-zA-Z0-9_-]+)", str(path), re.I)
@@ -98,6 +98,8 @@ def select_devices(paths, serials):
             devices[key] = str(path)
     if not devices:
         raise RuntimeError("未发现 USB JS320。请检查数据线，关闭占用仪器的程序后重试。")
+    if single and len(devices) != 1:
+        raise ValueError("检测到多台 JS320，请只连接要单测的一台后重试。")
     keys = [s.upper() for s in serials] if serials else sorted(devices)
     if len(keys) > 2 or len(set(keys)) != len(keys):
         raise ValueError("请用 --serial 指定一台或两台不同的 JS320")

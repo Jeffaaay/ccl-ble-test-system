@@ -1,0 +1,808 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>二号机产线工作台 · CCL</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#132f41;--muted:#536c7d;--line:#d6e2e8;--green:#006b5a;--red:#a62536;--amber:#815008;--tint:#e6f6f0}
+body{margin:0;background:#f0f4f6;color:var(--ink);font:15px/1.45 "Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+[hidden]{display:none!important}h1,h2,h3,p,dl,dd{margin:0}h1{font-size:19px}h2{font-size:17px}h3{font-size:15px}
+small,p,.sub,dt{color:var(--muted);font-size:13px}p,td,small,.wrap{overflow-wrap:anywhere}
+header{background:#122c40;color:white}
+.bar,main{max-width:1580px;margin:auto;padding:0 clamp(14px,2.5vw,42px)}
+main{padding-bottom:28px}
+.row,.spread,.bar,nav,.brand,.actions{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.spread,.bar{justify-content:space-between}.bar{min-height:56px;padding-block:10px}
+.brand b{color:#75e1c8;letter-spacing:.12em;font-size:19px;padding-right:12px;border-right:1px solid #456071}
+#version{font:13px Consolas,monospace;color:#b3c9d5}nav{gap:20px}a{color:var(--green);text-decoration:none}nav a{color:#d0f6ee;font-size:14px}
+a:hover{text-decoration:underline}button,input,select,.button{font:inherit;border:1px solid #b3c6d0;border-radius:7px;background:white;color:inherit;padding:8px 13px;min-width:0}
+button,.button{display:inline-flex;align-items:center;justify-content:center;font-size:14px;font-weight:600;cursor:pointer;min-height:38px}
+button:disabled{opacity:.5;cursor:default}button:hover:not(:disabled),.button:hover{border-color:var(--green);background:#f0faf7;text-decoration:none}
+.primary{color:white;background:var(--green);border-color:var(--green)}.primary:hover:not(:disabled){background:#005548}
+.danger{color:var(--red)}.danger:hover:not(:disabled){border-color:var(--red);background:#fff3f4}
+:focus-visible{outline:3px solid #53baa9;outline-offset:2px}input,select{width:100%;margin-top:5px}
+label{display:block;min-width:0;font-size:14px;font-weight:500}
+.tabs{border-bottom:1px solid #ccdbe2;margin-bottom:14px;gap:4px}
+.tabs button{color:var(--muted);background:none;border:none;padding:14px 15px 11px;border-bottom:3px solid transparent;border-radius:0;font-size:15px}
+.tabs button[aria-current=page]{color:var(--green);border-bottom-color:var(--green)}
+.dots{display:flex;flex-wrap:wrap;gap:16px;font-size:13px;color:var(--muted)}
+.dot{display:inline-flex;align-items:center;gap:6px}.dot:before{content:"";width:8px;height:8px;border-radius:50%;background:#8ca1ad}
+.on{color:var(--green)}.on:before{background:#099676}
+.box{border:1px solid var(--line);border-radius:11px;background:white;min-width:0;box-shadow:0 1px 2px #112c4005}
+#control{padding:13px 17px;margin-bottom:12px}
+#control>div:first-child{min-width:0;flex:1 1 350px}
+#tcpStatus,#scanStatus{flex:1 0 100%;border-top:1px solid var(--line);padding-top:9px;gap:5px 16px;font-size:13px}
+#tcpNote,#scanNote{flex:1 1 240px;min-width:0}
+#tcpHint{flex-basis:100%}
+#tcpGuide,#scanGuide{border-left:3px solid var(--green);padding:9px 12px;background:#f1f8f7}
+#tcpGuide p+p,#scanGuide p+p{margin-top:5px}
+#scanSample,#scanExample,#scanLine{white-space:pre-wrap;tab-size:4}
+#scanRaw{display:flex;flex:1 1 100%;gap:10px;align-items:baseline;min-width:0}
+#scanRaw span{flex:none}#scanSample{max-height:86px;overflow:auto;min-width:0}
+#previewLabel{display:flex;align-items:center;gap:9px;color:var(--ink)}
+#scan_preview{margin:0;width:17px;height:17px;accent-color:var(--green);flex:none}
+@media(max-width:540px){#configForm .inputs{grid-template-columns:1fr}}
+.wide{grid-column:1/-1}
+#mode{font-size:17px;font-weight:700}
+#armRetest{color:var(--amber);border-color:#dcb578}
+#armRetest:not(:disabled):hover,#control.retesting{background:#fff9ed;border-color:#d6a04a}
+#retestHelp{flex:1 1 100%;font-size:13px;color:var(--amber)}
+#retestHelp:empty{display:none}
+#message{margin-top:3px}#connection,#warning,#error,#notice{padding:10px 15px;border-radius:7px;margin:0 0 10px;font-size:14px;overflow-wrap:anywhere}
+#connection,#error,.FAIL{background:#ffedef;color:var(--red)}#warning,.HOLD,.DONE{background:#fff4db;color:var(--amber)}
+#notice,.PASS,.ACK{background:var(--tint);color:var(--green)}
+#connection:empty,#warning:empty,#error:empty,#notice:empty{display:none}
+#hpWarning{padding:10px 15px;margin-bottom:10px;font-size:14px;font-weight:700;color:var(--red);background:#ffedef;border-left:4px solid var(--red);border-radius:7px;overflow-wrap:anywhere}
+#hpWarning:empty{display:none}
+.stats{display:grid;grid-template-columns:1.2fr repeat(6,1fr) 1.2fr;align-items:center;padding:12px 0;margin-bottom:12px}
+.stats>div{padding:0 18px;min-width:0}.stats dl{border-left:1px solid var(--line);padding:0 15px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.stats dd{font-weight:700;font-size:23px;line-height:1.25}.ok{color:var(--green)}.ng{color:var(--red)}.review{color:var(--amber)}
+.grid{display:grid;gap:14px;grid-template-columns:minmax(0,2.25fr) minmax(300px,1fr);align-items:start}
+.heading,.pad{padding:13px 16px}.heading{min-height:55px}.heading small{display:block;margin-top:2px}
+.pill{display:inline-block;border-radius:5px;font-size:13px;line-height:1.6;padding:2px 8px;font-weight:600;white-space:nowrap}
+.WAIT,.CLEARED,.idle{background:#edf3f6;color:#476070}.BUSY{background:#e0effe;color:#185e96}
+#queueActions{gap:6px}#queueActions button{white-space:nowrap}
+#queueHelp{margin-top:4px}#queueHelp:empty{display:none}
+.stats .clearedCount{display:block;font-weight:500;font-size:12px;white-space:normal}
+.scroller{overflow-x:auto}
+table{border-collapse:collapse;width:100%;table-layout:fixed;font-size:14px;text-align:left}
+th{font-weight:500;font-size:13px;color:var(--muted);background:#f5f8fa;white-space:nowrap}
+td,th{padding:7px 12px;border-top:1px solid #e2eaf0}
+td{height:48px;vertical-align:middle}tbody tr:hover{background:#f8fcfc}
+td:first-child,th:first-child{padding-left:16px}
+td.num{font-size:16px;font-weight:600}.num{text-align:right}
+td.code{font:14px/1.35 Consolas,"Microsoft YaHei",monospace;white-space:pre-wrap;word-break:break-all}
+td.code span{display:block}td.code span+span{color:#456173}
+td small{display:block;font-size:12px}td i{color:#8aa0ad;font-style:normal}
+#liveTable{min-width:680px}#liveTable th:nth-child(1){width:80px}#liveTable th:nth-child(2){width:29%}
+#liveTable th:nth-child(3),#liveTable th:nth-child(4){width:15%}
+#liveTable th:nth-child(5){width:104px}
+#queueTable th:first-child{width:48px}#queueTable th:nth-child(2){width:48px}
+#queueTable td,#queueTable th{padding-inline:6px}
+#queueTable td:first-child,#queueTable th:first-child{padding-left:12px}
+#queueTable td:nth-child(2){white-space:nowrap}
+#currentPolicy{margin-top:4px}
+@media(max-width:400px){
+ #queueTable th:first-child,#queueTable th:nth-child(2){width:40px}
+ #queueTable td:first-child,#queueTable th:first-child{padding-left:6px}
+}
+#queueTable td:first-child{color:var(--muted)}#queueTable td:nth-child(2){font-weight:600}
+.foot{padding:10px 16px;border-top:1px solid var(--line);overflow-wrap:anywhere;color:var(--muted);font-size:13px}
+#historyTable{min-width:1000px}
+#historyTable th:nth-child(1){width:12%}#historyTable th:nth-child(2){width:24%}#historyTable th:nth-child(3){width:11%}
+#historyTable th:nth-child(4),#historyTable th:nth-child(5){width:11%}#historyTable th:nth-child(6){width:17%}
+#historyTable th:nth-child(7){width:100px}#historyTable td{vertical-align:top;padding-block:11px}
+#day{width:auto;margin:0;padding:6px 9px}#pager{border-top:1px solid var(--line)}#historyStatus:not(:empty){padding:14px}
+#configView{grid-template-columns:minmax(0,1.4fr) minmax(325px,1fr)}
+#configView .pad{padding:20px}fieldset{border:0;padding:0;margin:0;min-width:0}
+#configView h2{margin-bottom:5px}#configView h3{margin:18px 0 6px}
+.inputs,.order{display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr));margin-top:14px}
+.order{grid-template-columns:repeat(8,minmax(0,1fr));gap:8px}
+.order label{text-align:center;font-size:13px;color:var(--muted)}.order select{padding-inline:6px;color:var(--ink);font-weight:600}
+.flow{border-block:1px solid var(--line);padding:18px 0;margin:20px 0}
+#configForm .actions{margin-top:18px}.compact{padding:5px 10px;min-height:32px;font-size:13px}
+.endpoint{font:14px/1.6 Consolas,monospace;overflow-wrap:anywhere;color:#194e68}
+details{border-top:1px solid var(--line);margin-top:20px;padding-top:14px}summary{cursor:pointer;font-weight:600}
+.secret{margin-top:12px;display:grid;gap:7px;grid-template-columns:1fr auto auto;align-items:end}
+.secret input{font-family:Consolas,monospace;font-size:13px;height:38px}
+dialog{width:min(440px,95vw);border:0;box-shadow:0 15px 55px #0d24393d;padding:22px;border-radius:12px;color:inherit}
+dialog::backdrop{background:#10283966}dialog label,dialog .actions{margin-top:15px}
+dialog .actions{justify-content:flex-end}dialog p{margin-top:7px}#scanError{color:var(--red)}
+@media(max-width:1160px){
+ .grid{grid-template-columns:minmax(0,1fr) 288px}.stats dl{gap:4px;display:grid}.stats dd{font-size:21px}
+ td,th{padding-inline:8px}#liveTable{min-width:630px}#liveTable th:first-child{width:68px}
+ .order{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+@media(min-width:1001px) and (max-height:820px){
+ .bar{min-height:46px;padding-block:7px}
+ .tabs,.stats,#control{margin-bottom:9px}.tabs button{padding-block:10px 8px}
+ #control,.stats,.heading,.foot{padding-block:8px}.heading{min-height:50px}
+ #liveView td{padding-block:4px;height:46px}
+ .stats dd{font-size:21px}.stats dl{gap:8px}
+}
+@media(max-width:1000px){
+ .grid,#configView{grid-template-columns:minmax(0,1fr)}.tabs{padding-bottom:9px;gap:10px}.dots{padding-inline:9px}
+ .tabs button{padding-inline:10px}
+}
+@media(max-width:900px){
+ .stats{grid-template-columns:repeat(4,1fr);row-gap:14px}.stats dl,.stats>div{padding-inline:8px}
+ .stats dl:nth-child(5){border:0}.stats dd{font-size:17px}.stats b{font-size:14px}.stats small{font-size:11px}
+}
+@media(max-width:650px){
+ .tabs button{padding-inline:8px;font-size:14px}.tabs .row{gap:4px}#configView .pad{padding:15px}
+ #liveTable,#historyTable{min-width:0}#liveTable thead,#historyTable thead{display:none}
+ #liveTable tr,#historyTable tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-top:1px solid var(--line);padding:10px 14px;gap:6px 12px}
+ #liveTable td,#historyTable td{height:auto;border:0;padding:0;text-align:left}
+ td.code,#liveTable td:last-child,#historyTable td:nth-child(6),#historyTable td:last-child{grid-column:1/-1}
+ #liveTable td:nth-child(5),#historyTable td:nth-child(7){grid-column:2;grid-row:1;text-align:right}
+ td.num:after{content:attr(data-unit);font-size:13px;font-weight:400;color:var(--muted)}
+ #liveTable td:first-child small{display:inline;margin-left:8px}
+ #historyTable td:nth-child(3){grid-column:1/-1}
+ #day{max-width:160px}.actions{gap:7px}.heading{padding:12px}
+}
+</style>
+<header><div class="bar">
+ <div class="brand"><b>CCL</b><h1>二号机产线工作台</h1><span id="version"></span></div>
+ <nav><a href="/field">手动试测</a><a href="/setup">设备设置</a></nav>
+</div></header>
+<main>
+ <div class="spread tabs">
+  <div class="row" id="tabs">
+   <button aria-current="page" data-view="liveView">实时工位</button>
+   <button data-view="historyView">按日记录</button>
+   <button data-view="configView">参数与接口</button>
+  </div>
+  <div class="dots">
+   <span class="dot" id="ws">服务状态未知</span><span class="dot" id="scanner">扫码端未知</span><span class="dot" id="plc">PLC 未知</span>
+  </div>
+ </div>
+ <div id="connection" role="alert"></div>
+ <div id="warning" role="alert"></div>
+ <div id="hpWarning" role="alert"></div>
+ <div id="error" role="alert"></div>
+ <div id="notice" role="status"></div>
+ <section class="spread box" id="control">
+  <div>
+   <div class="row"><span id="mode">正在连接本机工作台…</span><span id="hp" class="sub"></span></div>
+   <p id="message" role="status"></p>
+  </div>
+  <div class="actions">
+   <button id="listen" disabled>开启服务</button>
+   <button id="close" hidden>关闭服务</button>
+   <button id="armRetest" disabled aria-describedby="retestHelp">单批调试复测</button>
+   <button id="arm" class="primary" disabled>授权 PLC 触发</button>
+   <button id="disarm" class="danger" hidden>撤销触发授权</button>
+  </div>
+  <p id="retestHelp" role="status"></p>
+  <div class="row" id="tcpStatus" hidden>
+   <b id="tcpListen" class="wrap"></b>
+   <span id="tcpPeer" class="wrap"></span>
+   <span id="tcpNote" class="sub wrap" role="status"></span>
+   <p id="tcpHint"></p>
+  </div>
+  <div class="row" id="scanStatus" hidden>
+   <b id="scanListen" class="wrap"></b>
+   <span id="scanPeer" class="wrap"></span>
+   <span id="scanMode" class="pill"></span>
+   <span id="scanNote" class="sub wrap" role="status"></span>
+   <div id="scanRaw"><span class="sub">接收原文</span><code id="scanSample" class="endpoint"></code></div>
+  </div>
+ </section>
+ <section id="liveView">
+  <div class="box stats" id="todayStats"></div>
+  <div class="grid">
+   <section class="box">
+    <div class="heading spread">
+     <div><div class="row"><h2 id="batch">八槽电检</h2><span id="phase" class="pill idle">等待数据</span></div><small id="trigger"></small></div>
+     <button class="compact" id="ack" hidden>核对并复位</button>
+    </div>
+    <div class="scroller">
+     <table id="liveTable" aria-label="八槽电检结果">
+      <thead><tr><th>槽位</th><th>电芯码 1 / 2</th><th class="num">电压 / V</th><th class="num">内阻 / mΩ</th><th>判定 / 码</th><th>说明</th></tr></thead>
+      <tbody id="liveRows"></tbody>
+     </table>
+    </div>
+    <div class="foot"><p id="batchFoot">合格 0 · 不合格 1 · 有待核项时整批不下发 0/1。</p><p id="currentPolicy"></p></div>
+   </section>
+   <section class="box">
+    <div class="heading spread">
+     <div><h2 id="queueTitle">扫码队列</h2><small>按接收顺序显示前 8 件</small></div>
+     <div class="actions" id="queueActions">
+      <button class="compact" id="scan" disabled>手动录码</button>
+      <button class="compact danger" id="clearQueue" aria-describedby="queueHelp" disabled>清空队列</button>
+     </div>
+    </div>
+    <table id="queueTable" aria-label="下一批扫码顺序">
+     <thead><tr><th>顺序</th><th>槽位</th><th>电芯码 1 / 2</th></tr></thead>
+     <tbody id="queueRows"></tbody>
+    </table>
+    <div class="foot"><p id="queueFoot"></p><p id="queueHelp"></p></div>
+   </section>
+  </div>
+ </section>
+ <section id="historyView" hidden>
+  <div class="box">
+   <div class="heading spread">
+    <div class="row">
+     <label>扫码日期　<input type="date" id="day" required></label>
+     <button id="query">查询</button><button id="today">今天</button>
+    </div>
+    <a class="button" id="export" hidden download>导出全天 CSV</a>
+   </div>
+   <p class="foot">按扫码日期归档到 Station/Results/Machine2_Inspection/YYYY-MM-DD/Inspection_Report.csv</p>
+   <div class="stats" id="historyStats" hidden></div>
+   <p id="historyStatus" role="status"></p>
+   <div class="scroller">
+    <table id="historyTable" aria-label="按日扫码及电检明细" hidden>
+     <thead><tr><th>扫码时间</th><th>电芯码 1 / 2</th><th>批号 · 槽位</th><th class="num">电压 / V</th><th class="num">内阻 / mΩ</th><th>当次阈值</th><th>判定 / 码</th><th>说明</th></tr></thead>
+     <tbody id="historyRows"></tbody>
+    </table>
+   </div>
+   <div class="pad spread" id="pager" hidden><span id="range" class="sub"></span>
+    <div class="actions"><button id="prev">上一页</button><button id="next">下一页</button></div>
+   </div>
+  </div>
+ </section>
+ <section id="configView" class="grid" hidden>
+  <form id="configForm" class="box pad">
+   <h2>电检阈值</h2>
+   <p id="configHelp">请先关闭服务，再保存参数。</p>
+   <fieldset id="inputs" disabled>
+    <div class="inputs">
+     <label>电压下限（含）V<input type="number" id="v_min" min="0" max="20" step="any"></label>
+     <label>电压上限（含）V<input type="number" id="v_max" min="0" max="20" step="any"></label>
+     <label>内阻下限（含）mΩ<input type="number" id="r_min" min="0" max="31000" step="any"></label>
+     <label>内阻上限（不含）mΩ<input type="number" id="r_max" min="0" max="31000" step="any"></label>
+    </div>
+    <p>缺码、重码、单路无效（测量失败、过量程、非正内阻或零电压）均判 NG（1）。收齐八路且读数全无效时回 11111111，重复全无效时仍回八个 1。请检查压合、仪表和接触。通信或报文结构异常、含有效读数的整批回包与上次完全相同时，整批 HOLD。</p>
+    <div class="flow">
+     <div class="spread"><h2>扫码顺序与槽位</h2><div class="actions"><button type="button" class="compact" id="forward">正序</button><button type="button" class="compact" id="reverse">倒序</button></div></div>
+     <p>从第 1 组到第 8 组，依次选择对应的实际槽位。每个槽位只能使用一次。</p>
+     <div class="order" id="order"></div>
+    </div>
+    <h2>PLC 与扫码接口</h2>
+    <p>CCL 为服务端。两端都用 WebSocket 时共用一个端口，其他组合分别监听。127.0.0.1 仅供本机调试。</p>
+    <div class="inputs">
+     <label class="wide">本机监听地址（网卡 IPv4）<input id="host" type="text" autocomplete="off" required></label>
+     <label>PLC 传输模式<select id="plc_protocol" required>
+      <option value="tcp">普通 TCP 文本（ASCII）</option>
+      <option value="tcp_binary">普通 TCP 二进制</option>
+      <option value="ws">WebSocket（令牌认证）</option>
+     </select></label>
+     <label><span id="portLabel">PLC 端口</span><input id="port" type="number" min="1" max="65535" step="1" required></label>
+     <label class="wide" id="plcIpLabel" hidden>允许接入的 PLC 客户端 IPv4<input id="plc_ip" type="text" maxlength="15" autocomplete="off"></label>
+    </div>
+    <div id="tcpGuide" hidden>
+     <p><b>仅限可信隔离网络。</b> PLC 主动连接 CCL，仅接受指定 IP 的一个连接，无令牌。断线重连后须重新授权。</p>
+     <p id="tcpFormat"></p>
+     <p id="tcpJson">文本模式也可发 <code>{"trigger":1}</code> 或 <code>{"trigger_id":"b1","trigger":1}</code>。回包仍为 8 个字符。使用触发编号时，每批换新编号。</p>
+     <p>PLC 每批只触发一次。CCL 发完八位结果自动结束本批，PLC 无需回复。超时或未收齐结果时，停机核对，勿重复触发。</p>
+     <p>未授权时返回 LOCK，仅验证通信。收到 HOLD 时禁止放行。</p>
+    </div>
+    <div class="inputs">
+     <label>扫码传输模式<select id="scan_protocol" required>
+      <option value="tcp">普通 TCP 文本</option>
+      <option value="ws">WebSocket（令牌认证）</option>
+     </select></label>
+     <label id="scanPortLabel" hidden>扫码端口<input id="scan_port" type="number" min="1" max="65535" step="1"></label>
+     <label id="scanIpLabel" hidden>扫码枪来源 IPv4<input id="scan_ip" type="text" maxlength="15" autocomplete="off"></label>
+     <label id="scanFormatLabel" hidden>每行数据格式<select id="scan_format">
+      <option value="csv">逗号分隔</option>
+      <option value="pipe">竖线分隔（|）</option>
+      <option value="tab">制表符分隔（Tab）</option>
+      <option value="json">JSON 对象</option>
+     </select></label>
+     <label class="wide" id="previewLabel" hidden><input id="scan_preview" type="checkbox" checked>仅预览扫码原文，不入队、不授权测量</label>
+    </div>
+    <div id="scanGuide" hidden>
+     <p><b>建议先预览。</b>在可信隔离网络内让扫码枪主动连接，无需令牌。保存并开启服务，扫码后核对接收原文。确认格式后，关闭服务、取消勾选、保存并重开。</p>
+     <p id="sampleLabel"></p>
+     <p class="endpoint" id="scanExample"></p>
+     <p>UTF-8 编码，一行一件，以 CR、LF 或 CRLF 结束。同一事件号且内容相同，重发只入队一次。</p>
+     <p id="missingCodes">NoRead 记为 NA / NA，单码记为该码 / NA，均占一件并判 1。无事件号时每行入队，整对重码也占一件并判 1。扫码枪每件只发一次。</p>
+     <p>预览回 PREVIEW，正式接收成功回 OK，失败回 ERR。各回包以 CRLF 结束。</p>
+    </div>
+    <div class="actions"><button class="primary" id="save">保存参数</button><button type="button" id="reset">还原已保存值</button></div>
+   </fieldset>
+  </form>
+  <section class="box pad">
+   <h2>已保存的接口</h2>
+   <p>开启后可接收扫码数据、联调通信。操作员单独授权后，PLC 才能请求触发真实测量。</p>
+   <h3 id="scanTitle">扫码端</h3><div class="endpoint" id="scanUrl"></div>
+   <p id="scanClient"></p><p class="endpoint" id="scanLine"></p>
+   <h3 id="plcTitle">PLC 端</h3><div class="endpoint" id="plcUrl"></div><p id="plcClient"></p>
+   <p id="wsExample" class="endpoint">{"trigger_id":"b1","trigger":1}</p>
+   <p id="authHelp"></p>
+   <details id="credentials"><summary>本机查看连接令牌</summary>
+    <p>每次开启服务生成新令牌。仅交给对应设备，勿放进截图或公开记录。</p>
+    <div id="keys"></div><p id="copyStatus" role="status"></p>
+   </details>
+   <h3>内阻仪与通道</h3><p id="instrument"></p><p id="channels"></p>
+   <h3>触发与复位</h3><p>仪表保持多路页，广播开启，八路 R-V。不要同时按面板触发。CCL 发完八位结果自动结束本批，PLC 无需回复。</p>
+   <p>遇到 HOLD 或回传异常，请停机，保留原件，核对批号、八个槽位和 PLC 收到的结果。需要人工复位时先撤销触发授权。</p>
+  </section>
+ </section>
+</main>
+<dialog id="scanDialog">
+ <form id="scanForm">
+  <h2>手动录入一组电芯码</h2><p>缺码请填 NA。缺码和重码均占一件，判 NG（1）。</p>
+  <label>电芯码 1<input id="qr1" type="text" required maxlength="256" autocomplete="off" autofocus></label>
+  <label>电芯码 2<input id="qr2" type="text" required maxlength="256" autocomplete="off"></label>
+  <p id="scanError" role="alert"></p>
+  <div class="actions"><button type="button" id="cancelScan">取消</button><button id="submitScan" class="primary">加入队列</button></div>
+ </form>
+</dialog>
+<script>
+const $=id=>document.getElementById(id);
+const slots=[1,2,3,4,5,6,7,8], limits=['v_min','v_max','r_min','r_max'];
+const policy='缺码、重码、无效读数或越限均判 NG（1）。八行完整但读数全无效时回 11111111。通信或报文异常、含有效读数的整批重复回包仍 HOLD。';
+const retestPolicy='调试复测仅跳过历史重码。本批重码、缺码、读数无效、越限仍判 1，通信或报文异常仍 HOLD。';
+const duplicateHint='无号整对重码也占一件并判 1，扫码枪每件只发一次。';
+const labels={PASS:'合格',FAIL:'不合格',HOLD:'待核',CLEARED:'已清队',WAIT:'排队中',BUSY:'测量中',DONE:'待核对',ACK:'已处理'};
+const protocols={ws:'WebSocket',tcp:'普通 TCP 文本',tcp_binary:'普通 TCP 二进制'};
+function protocol(c){return c?.plc_protocol||'ws'}
+function isTcp(c){return ['tcp','tcp_binary'].includes(protocol(c))}
+function scanTcp(c){return c?.scan_protocol==='tcp'}
+function missingSource(c){return (isTcp(c)&&!c.plc_ip)||(scanTcp(c)&&!c.scan_ip)}
+function preview(c){return scanTcp(c)&&c.scan_preview!==false}
+function example(fmt){
+ if(fmt==='json')return '{"scan_id":"s001","qr1":"000739","qr2":"000740"}';
+ const separator={csv:',',pipe:'|',tab:'\t'}[fmt]||',';
+ const pair='000739'+separator+'000740';
+ return pair+(fmt==='csv'?'\n000739, 000740':'')+'\ns001'+separator+pair
+}
+function validIPv4(ip){
+ const fields=ip.split('.');
+ return fields.length===4&&fields.every(v=>/^(0|[1-9]\d{0,2})$/.test(v)&&Number(v)<=255)&&Number(fields[0])>0&&Number(fields[0])<224
+}
+function connected(s){
+ const g=s.gateway;
+ return Boolean(g.running&&g.plc&&g.session&&g.peer&&g.peer===s.config.plc_ip)
+}
+function hasHold(batch){return batch?.rows?.some(r=>r.status==='HOLD')}
+function tcpTrigger(c){return protocol(c)==='tcp_binary'?'单字节 0x01':'单字节 ASCII 1（0x31）'}
+let state,online=false,posting=false,refreshing=false,revision=0,editStamp=null,dirty=false;
+let historyVersion=0,page=1,notification,scanDraft;
+function el(parent,tag,text,cls=''){
+ const item=document.createElement(tag);
+ item.textContent=text??'';item.className=cls;parent.append(item);return item
+}
+function note(text){
+ clearTimeout(notification);$('notice').textContent=text;
+ notification=setTimeout(()=>$('notice').textContent='',4200)
+}
+function formatLimits(data){
+ if(!limits.every(k=>Number.isFinite(data?.[k])))return '阈值未设全';
+ return data.v_min+' ≤ 电压 ≤ '+data.v_max+' V · '+data.r_min+' ≤ 内阻 < '+data.r_max+' mΩ'
+}
+function stats(id,day,data){
+ const root=$(id);root.replaceChildren();const title=el(root,'div');
+ el(title,'b',id==='todayStats'?'今日扫码':'当日扫码');el(title,'small',day).style.display='block';
+ const judged=data.passed+data.failed;
+ const values={...data,judged,yieldPct:judged?(100*data.passed/judged).toFixed(1)+'%':'—'};
+ for(const [label,key,cls] of [['总数','total'],['已判','judged'],['合格','passed','ok'],['不合格','failed','ng'],['待核','hold','review'],['排队中','waiting'],['良率','yieldPct','ok']]){
+  const pair=el(root,'dl');el(pair,'dt',label);el(pair,'dd',values[key]??'—',cls);
+  if(key==='total'){
+   pair.title='总数和良率均不含已清队和调试复测记录。';
+   if(Number.isInteger(data.cleared))el(pair,'small','已清队 '+data.cleared,'clearedCount')
+   if(data.retested)el(pair,'small','复测 '+data.retested,'clearedCount review')
+  }
+  if(key==='yieldPct')pair.title='合格数 ÷ 已判数。待核、排队、测量中和已清队均不计入。'
+ }
+}
+function codes(tr,row){
+ const td=el(tr,'td','','code');
+ if(!row){el(td,'i','—');return}
+ el(td,'span',row.qr1);el(td,'span',row.qr2)
+}
+function readings(tr,row){
+ for(const [key,unit] of [['volts',' V'],['mohm',' mΩ']]){
+  const n=row?.[key],td=el(tr,'td',Number.isFinite(n)?String(+n.toPrecision(12)):'—','num');
+  td.dataset.unit=unit
+ }
+}
+function verdict(tr,row){
+ const td=el(tr,'td');
+ if(!row){td.textContent='—';return}
+ const code=row.code==null?'':' · '+row.code;
+ el(td,'span',(labels[row.status]||'未知')+code,'pill '+row.status)
+}
+function showBatch(s){
+ const b=s.latest;
+ $('batch').textContent=b?'第 '+b.cycle+' 批 · '+(b.retest?'调试复测':'八槽电检'):'八槽电检';
+ $('batch').classList.toggle('review',!!b?.retest);
+ $('phase').textContent=labels[b?.state]||'暂无批次';$('phase').className='pill '+(b?.state||'idle');
+ if(b?.state==='DONE'&&hasHold(b))$('phase').textContent='待复位';
+ $('trigger').textContent=b?'触发 ID '+b.trigger_id:'等待首批触发';
+ $('liveRows').replaceChildren();$('queueRows').replaceChildren();
+ for(const n of slots){
+  const row=b?.rows.find(r=>r.slot===n);
+  const tr=el($('liveRows'),'tr'),td=el(tr,'td','槽 '+n);
+  if(!b)el(td,'small','CH '+s.hp.channels[n-1]);
+  codes(tr,row);readings(tr,row);verdict(tr,row);el(tr,'td',row?.reason||'—','sub');
+  const next=el($('queueRows'),'tr');
+  const pending=s.pending[n-1];
+  el(next,'td',n);el(next,'td','槽 '+s.config.order[n-1]);codes(next,pending);
+  if(pending?.battery_missing)el(next.lastElementChild,'small','旧版已标缺电池 · NG','ng');
+ }
+ const hold=b?.rows.some(r=>r.status==='HOLD');
+ const caption=hold?'本批含待核项，整批不下发 0/1。':'合格 0 · 不合格 1 · 有待核项时整批不下发 0/1。';
+ $('batchFoot').textContent=caption+'　'+(b?'本批 ':'当前 ')+formatLimits(b?b.limits||b.rows[0]?.limits:s.config);
+ $('currentPolicy').textContent=b?.retest?retestPolicy:policy;
+ $('queueTitle').textContent='扫码队列 · '+s.waiting+' 组';
+ $('queueFoot').textContent=s.waiting<8?'还差 '+(8-s.waiting)+' 组满一批。':'已满一批。'+(s.waiting>8?'另有 '+(s.waiting-8)+' 组排队。':'');
+ if(preview(s.config))$('queueFoot').textContent+=' TCP 仅预览，本次扫码不入队。';
+ if(s.gateway.running)$('queueFoot').textContent+=' 关闭服务后可手动录码。'
+}
+function setOrder(values){slots.forEach(n=>$('order'+n).value=values[n-1])}
+for(const n of slots){
+ const select=el(el($('order'),'label','第 '+n+' 组'),'select');select.id='order'+n;
+ for(const slot of slots)select.add(new Option('槽 '+slot,slot))
+}
+function protocolFields(){
+ const c={plc_protocol:$('plc_protocol').value,scan_protocol:$('scan_protocol').value};
+ const tcp=isTcp(c),scanner=scanTcp(c),split=tcp||scanner;
+ $('plcIpLabel').hidden=$('tcpGuide').hidden=!tcp;
+ $('plc_ip').required=tcp;
+ $('portLabel').textContent=split?'PLC 端口':'PLC 与扫码端口';
+ $('scanPortLabel').hidden=$('scan_port').disabled=!split;
+ $('scan_port').required=split;
+ $('scan_ip').required=scanner;
+ for(const key of ['scanIpLabel','scanFormatLabel','previewLabel','scanGuide'])$(key).hidden=!scanner;
+ if(scanner){
+  const fmt=$('scan_format').value;
+  $('missingCodes').hidden=fmt==='json';
+  $('sampleLabel').textContent=fmt==='json'?'每行填写扫码编号、码 1 和码 2，示例如下。':
+   (fmt==='csv'?'双码用英文逗号分隔，兼容中文逗号和逗号后的空格。':'双码按所选格式分隔。')+'双码可在开头加扫码编号。';
+  $('scanExample').textContent=example(fmt)
+ }
+ $('tcpJson').hidden=protocol(c)!=='tcp';
+ if(tcp){
+  const result=protocol(c)==='tcp_binary'?'8 个字节，每字节 0x00 或 0x01':'8 个 ASCII 字符，每位为 0 或 1';
+  $('tcpFormat').textContent='PLC 发送'+tcpTrigger(c)+'。授权后，CCL 按槽位 1–8 返回 '+result+'。'
+ }
+}
+function loadConfig(s){
+ for(const k of [...limits,'host','port','plc_ip','scan_ip'])$(k).value=s.config[k]??'';
+ $('scan_port').value=s.config.scan_port??8765;
+ $('plc_protocol').value=protocol(s.config);
+ $('scan_protocol').value=s.config.scan_protocol||'ws';
+ $('scan_format').value=s.config.scan_format||'csv';
+ $('scan_preview').checked=preview(s.config);
+ protocolFields();setOrder(s.config.order);editStamp=s.stamp;dirty=false
+}
+function change(event){
+ if(event?.target.id==='scan_protocol'&&$('scan_protocol').value==='tcp'){
+  $('scan_preview').checked=true;
+  if(!scanTcp(state.config)&&!isTcp(state.config)&&$('scan_port').valueAsNumber===8765&&$('port').valueAsNumber===8765){
+   $('scan_port').value=8001
+  }
+ }
+ dirty=true;protocolFields();locks()
+}
+$('configForm').oninput=change;
+$('forward').onclick=()=>{setOrder(slots);change()};
+$('reverse').onclick=()=>{setOrder([...slots].reverse());change()};
+$('reset').onclick=()=>{loadConfig(state);$('error').textContent='';locks()};
+function maskKeys(){
+ $('copyStatus').textContent='';
+ for(const role of ['scan','plc']){
+  $(role+'Key').value='';$(role+'Show').textContent='显示'
+ }
+}
+function keyFor(role){
+ if(!online||!state?.gateway.running||(role==='plc'?isTcp(state.config):scanTcp(state.config)))return '';
+ return state.gateway[role+'_token']
+}
+for(const [role,title] of [['scan','扫码端'],['plc','PLC 端']]){
+ const div=el($('keys'),'div','','secret'),input=el(el(div,'label',title),'input');
+ div.id=role+'Credentials';
+ input.id=role+'Key';input.readOnly=true;input.autocomplete='off';input.placeholder='已隐藏';
+ const show=el(div,'button','显示'),copy=el(div,'button','复制');
+ show.id=role+'Show';copy.id=role+'Copy';
+ show.onclick=()=>{input.value=input.value?'':keyFor(role);show.textContent=input.value?'隐藏':'显示'};
+ copy.onclick=async()=>{
+  const key=keyFor(role);if(!key)return;
+  try{await navigator.clipboard.writeText(key);$('copyStatus').textContent=title+'令牌已复制。'}
+  catch{$('copyStatus').textContent='复制失败，请显示后手动复制。'}
+ }
+}
+$('credentials').ontoggle=()=>{if(!$('credentials').open)maskKeys()};
+document.addEventListener('visibilitychange',()=>{if(document.hidden)maskKeys()});
+function locks(){
+ if(!state)return;
+ const disabled=posting||!online,running=state.gateway.running,armed=state.armed;
+ const needsReview=state.latest?.state==='DONE',conflict=dirty&&editStamp!==state.stamp;
+ const configured=limits.every(k=>Number.isFinite(state.config[k]));
+ $('listen').hidden=running;$('close').hidden=!running;
+ $('listen').disabled=disabled||state.busy||dirty||missingSource(state.config);
+ $('close').disabled=disabled||state.busy;
+ $('arm').hidden=armed;$('disarm').hidden=!armed;
+ const tcp=isTcp(state.config),scanner=scanTcp(state.config),previewOnly=preview(state.config);
+ $('arm').disabled=disabled||!running||state.busy||needsReview||dirty||!configured||
+  state.hp.cells_per_slot!==2||previewOnly||(tcp&&!connected(state));
+ $('arm').title=needsReview?'请先核对并复位上批':previewOnly?'请先核对实际扫码格式并退出仅预览模式':tcp&&!connected(state)?'请先连接已指定的 PLC 客户端':'';
+ $('armRetest').hidden=armed;
+ $('armRetest').disabled=$('arm').disabled||armed||!state.gateway.plc||state.pending.length!==8||!state.queue_version;
+ $('armRetest').title='只授权当前队首八件复测，PLC 会收到真实结果。请先隔离测试件。';
+ $('control').classList.toggle('retesting',!!state.retest_armed);
+ $('retestHelp').textContent=state.retest_armed?'调试复测会向 PLC 回传真实结果，0 可能触发放行。请保持测试件隔离，发完本批结果后自动撤销授权。':
+  armed||!running||needsReview||previewOnly?'':!state.gateway.plc||state.pending.length<8?'复测同一批样品时，先连接 PLC 并扫满八件，再点「单批调试复测」。':
+  '重复使用样品可选「单批调试复测」。仅跳过历史查重，PLC 会收到真实结果。';
+ $('disarm').disabled=disabled||state.busy;
+ $('ack').hidden=!needsReview;$('ack').disabled=disabled||armed||state.busy;
+ $('ack').title=armed?'请先撤销触发授权':'仅在本机复位，保留本批记录，不重发结果';
+ $('scan').disabled=$('submitScan').disabled=disabled||running||state.busy;
+ const measuring=state.busy||state.latest?.state==='BUSY';
+ $('clearQueue').disabled=disabled||running||armed||measuring||needsReview||!state.waiting||state.queue_version==null;
+ $('queueHelp').textContent=!state.waiting?'':measuring?'测量结束并核对本批后才能清队。':
+  needsReview?'请先核对并复位本批，再关闭服务清队。':
+  running||armed?'清队前请先关闭服务并撤销授权。':'清空会移除所有日期的待测项，历史记录保留。';
+ $('inputs').disabled=disabled||running||state.busy;
+ $('save').disabled=conflict;
+ $('plcCredentials').hidden=tcp;
+ $('scanCredentials').hidden=scanner;
+ $('credentials').hidden=scanner&&tcp;
+ const original=state.latest?.config;
+ const restore=needsReview&&(protocol(original)!==protocol(state.config)||(isTcp(original)&&original.plc_ip!==state.config.plc_ip));
+ $('plc_protocol').disabled=$('plc_ip').disabled=needsReview&&!restore;
+ $('configHelp').textContent=restore?'请恢复原批次的 PLC 设置，使用 '+protocols[protocol(original)]+' '+(original?.plc_ip||''):
+  conflict?'另一窗口已修改设置。请还原已保存值，再重新编辑。':
+  running?'关闭服务后可编辑。':dirty?'有未保存的修改。请先保存或还原，再开启服务。':'授权前须填全四项。仅收码或联调时可全部留空。电压允许 0–20 V，内阻允许 0–31000 mΩ。';
+ for(const role of ['scan','plc']){
+  $(role+'Show').disabled=$(role+'Copy').disabled=!keyFor(role);
+  $(role+'Key').placeholder=keyFor(role)?'已隐藏':'开启服务后生成'
+ }
+}
+function dot(id,value,label){
+ $(id).classList.toggle('on',value===true);$(id).textContent=label
+}
+function showScanner(s,address){
+ const c=s.config,g=s.gateway,tcp=scanTcp(c),split=isTcp(c)||tcp;
+ const port=split?c.scan_port:address.port,host=address.host+':'+port;
+ const form=c.scan_format||'csv',previewOnly=preview(c);
+ $('scanTitle').textContent='扫码端 · '+(tcp?'普通 TCP 文本':'WebSocket');
+ $('scanUrl').textContent=tcp?host:'ws://'+host+'/scan';
+ $('scanClient').textContent=!tcp?'':c.scan_ip?'允许扫码枪 '+c.scan_ip+' 接入 · '+(previewOnly?'仅预览，不入队':'正式入队'):'请填写扫码枪来源 IPv4。';
+ if(tcp&&form!=='json')$('scanClient').textContent+='　'+duplicateHint;
+ $('scanLine').textContent=example(tcp?form:'json');
+ $('scanStatus').hidden=!tcp;
+ if(!tcp)return;
+ $('scanListen').textContent='扫码 TCP · '+(g.running?'监听中 ':'未监听 ')+host;
+ $('scanPeer').textContent=g.scan&&g.scan_peer?'扫码枪已连接 '+g.scan_peer:c.scan_ip?'允许接入 '+c.scan_ip:'尚未指定扫码枪来源';
+ $('scanPeer').className=g.scan?'ok wrap':'wrap';
+ $('scanMode').textContent=previewOnly?'仅预览 · 不入队':'正式入队';
+ $('scanMode').className='pill '+(previewOnly?'HOLD':'PASS');
+ $('scanNote').textContent='最近扫码　'+(g.scan_note||'暂无记录');
+ $('scanSample').textContent=g.scan_sample||'—'
+}
+function showInterfaces(s){
+ const c=s.config,g=s.gateway,tcp=isTcp(c),address=g.running?g:c;
+ const host=address.host+':'+address.port,mode=protocols[protocol(c)];
+ $('plcTitle').textContent='PLC 端 · '+mode;
+ $('plcUrl').textContent=tcp?host:'ws://'+host+'/plc';
+ $('plcClient').textContent=!tcp?'':c.plc_ip?'仅允许 '+c.plc_ip+' 主动连接，单连接，无令牌。':'请填写 PLC 客户端 IPv4。';
+ $('wsExample').hidden=tcp;
+ showScanner(s,address);
+ const scanner=scanTcp(c);
+ $('authHelp').textContent=tcp&&scanner?'两端均为普通 TCP，仅允许指定来源接入。':
+  (tcp?'仅扫码端使用令牌':scanner?'仅 PLC 端使用令牌':'请分别使用对应令牌')+'，认证头为 Authorization: Bearer <令牌>。';
+ $('tcpStatus').hidden=!tcp;
+ if(!tcp)return;
+ $('tcpListen').textContent='PLC '+mode+' · '+(g.running?'监听中 ':'未监听 ')+host;
+ $('tcpPeer').textContent=g.plc&&g.peer?'PLC 已连接 '+g.peer:c.plc_ip?'允许接入 '+c.plc_ip:'尚未指定 PLC 来源';
+ $('tcpPeer').className=connected(s)?'ok wrap':'wrap';
+ $('tcpNote').textContent='最近通信　'+(g.tcp_note||'暂无记录');
+ let hint;
+ if(s.latest?.state==='DONE'&&hasHold(s.latest))hint='本批 HOLD，禁止放行。请先核对八个位置。';
+ else if(s.latest?.state==='DONE')hint='本批尚未结束。请保留原件，勿重复触发。';
+ else if(s.armed)hint='每批只触发一次，收齐八位结果后无需回复。断线重连后须重新授权。';
+ else hint='仅联调通信时保持未授权。PLC 发'+tcpTrigger(c)+'，收到 LOCK 表示通信正常。断线重连后须重新授权。';
+ $('tcpHint').textContent=hint
+}
+function render(s){
+ const prev=state,g=s.gateway,c=s.config,hp=s.hp;
+ if(prev&&prev.token!==s.token){location.reload();return}
+ if(protocol(prev?.config)!==protocol(c)||scanTcp(prev?.config)!==scanTcp(c)||prev?.gateway.scan_token!==g.scan_token||prev?.gateway.plc_token!==g.plc_token)maskKeys();
+ state=s;online=true;$('connection').textContent='';
+ if(!dirty&&editStamp!==s.stamp)loadConfig(s);
+ $('version').textContent=s.version;$('warning').textContent=s.warning||'';
+ $('hpWarning').textContent=s.hp_warning||'';
+ dot('ws',g.running,g.running?'服务已开启':'服务已关闭');
+ dot('scanner',g.scan,g.scan?'扫码端已连接':'扫码端未连接');
+ dot('plc',g.plc,g.plc?'PLC 已连接':'PLC 未连接');
+ $('mode').textContent=s.retest_armed?'调试复测 · 仅限本批':s.armed?'已授权 PLC 触发':g.running?'服务已开启 · 未授权触发':'服务已关闭';
+ $('mode').className=s.armed?'review':'';
+ $('hp').textContent='内阻仪 '+hp.host+':'+hp.port+' · '+(s.busy?'正在采集':s.meter);
+ const tips=[s.message];
+ if(missingSource(c))tips.push('请在「参数与接口」填写并保存普通 TCP 客户端的来源 IPv4，再开启服务。');
+ else if(preview(c))tips.push('扫码仅预览，不入队。请核对原文后关闭服务，在「参数与接口」取消勾选并保存。');
+ else if(!limits.every(k=>Number.isFinite(c[k])))tips.push('请在「参数与接口」填写四项阈值。');
+ if(hp.cells_per_slot!==2)tips.push('请在「设备设置」把每槽码数改为 2。');
+ if(s.armed)tips.push('离开网页不会撤销授权。');
+ if(s.latest?.state==='DONE'&&!s.armed)tips.push(hasHold(s.latest)?'下一批需等待复位。':'请核对原八件和 PLC 收到的结果，处理后点「核对并复位」。');
+ $('message').textContent=tips.filter(Boolean).join('　');
+ showInterfaces(s);
+ $('instrument').textContent='HP3561-12H　'+hp.host+':'+hp.port+' · 每槽 '+hp.cells_per_slot+' 码';
+ $('channels').textContent='槽 1–8 对应通道　'+hp.channels.join(' / ');
+ if(!$('day').value&&historyVersion===0)$('day').value=s.today;
+ if(!prev||prev.today!==s.today||JSON.stringify(prev.stats)!==JSON.stringify(s.stats))stats('todayStats',s.today,s.stats);
+ const batchKey=v=>JSON.stringify([v.latest,v.pending,v.queue_version,v.waiting,v.config,v.hp,v.gateway.running]);
+ if(!prev||batchKey(prev)!==batchKey(s))showBatch(s);
+ locks()
+}
+async function request(action,data){
+ const options={cache:'no-store'};
+ if(data)Object.assign(options,{method:'POST',headers:{'Content-Type':'application/json','X-Panel':state.token},body:JSON.stringify({confirmed:true,...data})});
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),action==='state'?8000:30000);
+ let response;
+ try{response=await fetch('/m2/'+action,{...options,signal:controller.signal})}
+ catch{throw new Error('未收到工作台响应。')}
+ finally{clearTimeout(timer)}
+ if(!response.headers.get('content-type')?.includes('json'))throw new Error('请检查工作台是否已切换工位，返回手动试测页重新进入。');
+ const result=await response.json();
+ if(!response.ok)throw new Error(result.error||'本机工作台请求失败');
+ return result
+}
+async function refresh(){
+ if(posting||refreshing)return;
+ refreshing=true;const version=++revision;
+ try{
+  const next=await request('state');
+  if(version===revision)render(next)
+ }catch(e){
+  if(version!==revision)return;
+  online=false;maskKeys();locks();
+  for(const id of ['ws','scanner','plc'])dot(id,false,{ws:'服务未知',scanner:'扫码端未知',plc:'PLC 未知'}[id]);
+  $('mode').textContent='连接中断 · 状态未知';$('message').textContent='';$('hp').textContent='内阻仪状态未知';
+  $('scanStatus').hidden=$('tcpStatus').hidden=true;
+  $('connection').textContent='实时数据已暂停，保留上次快照。请核实服务与授权状态。'+e.message
+ }finally{refreshing=false}
+}
+async function send(action,data={},success=''){
+ if(!online||posting)return;
+ posting=true;revision++;locks();$('error').textContent='';$('scanError').textContent='';note('');
+ if(['save','listen','arm','arm_retest','clear_queue'].includes(action))data.stamp=action==='save'?editStamp:state.stamp;
+ try{
+  const next=await request(action,data);
+  if(action==='save')loadConfig(next);
+  render(next);
+  if(action==='scan'){$('scanDialog').close();$('scanForm').reset();scanDraft=null}
+  note(success)
+ }catch(e){
+  const msg=e.message+' 请核对当前状态。';
+  $(action==='scan'?'scanError':'error').textContent=msg
+ }finally{posting=false;locks();refresh()}
+}
+$('configForm').onsubmit=e=>{
+ e.preventDefault();
+ if($('inputs').disabled||$('save').disabled)return;
+ const c={host:$('host').value.trim(),port:$('port').valueAsNumber,order:slots.map(n=>+$('order'+n).value),
+          plc_protocol:$('plc_protocol').value,plc_ip:$('plc_ip').value.trim(),scan_port:$('scan_port').valueAsNumber,
+          scan_protocol:$('scan_protocol').value,scan_ip:$('scan_ip').value.trim(),scan_format:$('scan_format').value,
+          scan_preview:$('scan_preview').checked};
+ const tcp=isTcp(c),scanner=scanTcp(c);
+ if(!tcp)c.plc_ip='';
+ if(!scanner){c.scan_ip='';c.scan_preview=false}
+ if(!tcp&&!scanner)c.scan_port=state.config.scan_port??8765;
+ if(!validIPv4(c.host)){$('error').textContent='请填写本机监听网卡的 IPv4 地址。';return}
+ if(tcp&&!validIPv4(c.plc_ip)){$('error').textContent='请填写允许接入的 PLC 客户端 IPv4 地址。';return}
+ if(scanner&&!validIPv4(c.scan_ip)){$('error').textContent='请填写允许接入的扫码枪来源 IPv4 地址。';return}
+ if(![c.port,c.scan_port].every(n=>Number.isInteger(n)&&n>=1&&n<=65535)){$('error').textContent='请填写 1 至 65535 之间的整数端口。';return}
+ if((tcp||scanner)&&c.scan_port===c.port){$('error').textContent='使用普通 TCP 时，PLC 端口和扫码端口必须不同。';return}
+ for(const k of limits)c[k]=$(k).value===''?null:$(k).valueAsNumber;
+ const setCount=limits.filter(k=>Number.isFinite(c[k])).length;
+ if(setCount!==0&&setCount!==4){$('error').textContent='请同时填全四项阈值。仅收码或联调时可以四项都留空。';return}
+ if(setCount&&(c.v_min>=c.v_max||c.r_min>=c.r_max)){$('error').textContent='电压和内阻的下限均须低于各自上限。';return}
+ if(new Set(c.order).size!==8){$('error').textContent='槽位不能重复，请核对扫码顺序。';return}
+ send('save',{config:c},'参数已保存。')
+};
+$('listen').onclick=()=>{
+ const c=state.config,tcp=isTcp(c),scanner=scanTcp(c);
+ const lines=['确认在 '+c.host+' 开启服务？','PLC 端口 '+c.port+' · '+protocols[protocol(c)]];
+ if(tcp)lines.push('仅允许 PLC '+c.plc_ip+' 单连接，无令牌。');
+ lines.push('扫码端口 '+(tcp||scanner?c.scan_port:c.port)+' · '+(scanner?'普通 TCP 文本':'WebSocket'));
+ if(scanner){
+  lines.push('仅允许扫码枪 '+c.scan_ip+' 接入，无令牌。');
+  lines.push(preview(c)?'仅预览接收原文，不入队，禁止授权测量。':'正式入队。请确认已用预览核对一行一件的格式和换行。')
+  if(!preview(c)&&c.scan_format!=='json')lines.push(duplicateHint)
+ }
+ lines.push(tcp||scanner?'请确认使用可信隔离网络。':'请确认监听地址属于受信任的网络。','开启服务不会授权 PLC 触发测量。');
+ if(confirm(lines.join('\n')))send('listen')
+};
+$('close').onclick=()=>{
+ const keys=scanTcp(state.config)&&isTcp(state.config)?'。':'，本次令牌随即失效。';
+ if(confirm('关闭服务并撤销触发授权？扫码端和 PLC 将断开'+keys))send('close')
+};
+function authorize(retest){
+ if($(retest?'armRetest':'arm').disabled)return;
+ const {config:c,hp}=state;
+ const review=['确认授权 PLC 触发真实测量？','内阻仪 '+hp.host+':'+hp.port+'，每槽 2 码。','扫码依次对应槽位 '+c.order.join(' → '),'槽 1–8 对应通道 '+hp.channels.join(' / '),formatLimits(c),'','我已核对接线、槽位、扫码顺序和阈值，已完成实物移位验证。仪器独占，停在多路页，广播开启，八路 R-V。','允许 PLC 请求触发时切换到 BUS、触发八路测量并回传结果。请勿按仪表触发键。'];
+ if(retest){
+  review[0]='确认只授权队首八件调试复测？\nPLC 会收到真实 0/1，0 可能触发放行。请确认测试件与正式产品已隔离。\n本批只计入复测记录，发完结果后自动撤销授权。';
+  review.push(retestPolicy)
+ }else review.push(policy);
+ review.push('每批只触发一次，CCL 发完八位结果自动结束本批，PLC 无需回复。');
+ if(scanTcp(c)&&c.scan_format!=='json')review.push(retest?'扫码枪每件只发一次，重复发送会占用下一个槽位。':duplicateHint);
+ if(scanTcp(c))review.push('扫码枪 '+c.scan_ip+' 使用普通 TCP，已核对扫码原文和队列顺序。');
+ const auth={};
+ if(isTcp(c)){
+  auth.session=state.gateway.session;
+  review.push('仅授权当前 PLC 连接 '+state.gateway.peer+'（'+protocols[protocol(c)]+'）。断线后须重新授权。');
+ }
+ if(retest){
+  auth.queue_version=state.queue_version;
+  if(!isTcp(c))auth.session=state.gateway.plc_connection;
+ }
+ if(confirm(review.join('\n')))send(retest?'arm_retest':'arm',auth)
+}
+$('arm').onclick=()=>authorize(false);
+$('armRetest').onclick=()=>authorize(true);
+$('disarm').onclick=()=>send('disarm');
+$('ack').onclick=()=>{
+ const b=state.latest;
+ if($('ack').disabled||b?.state!=='DONE'||state.armed)return;
+ const check=hasHold(b)?'已核对八槽结果并处理待核项？':'已核对原八件、PLC 接收记录及本批去向？';
+ if(confirm('第 '+b.cycle+' 批 · '+b.trigger_id+'\n'+check+'\n复位会保留本批记录，不重发结果。确认复位并允许后续批次？'))send('ack',{trigger_id:b.trigger_id})
+};
+$('clearQueue').onclick=()=>{
+ if($('clearQueue').disabled)return;
+ const count=state.waiting;
+ const prompt='确认清空全部 '+count+' 组待测扫码记录？\n范围包括所有日期的待测项'+(count>8?'，含当前表格未显示的 '+(count-8)+' 组':'')+'。\n仅清除待测队列，保留历史记录和已测结果。';
+ if(confirm(prompt))send('clear_queue',{queue_version:state.queue_version},'已清空 '+count+' 组待测项，历史记录已保留。')
+};
+$('scan').onclick=()=>{$('scanError').textContent='';$('scanDialog').showModal()};
+$('cancelScan').onclick=()=>$('scanDialog').close();
+$('qr1').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('qr2').focus()}};
+$('scanForm').onsubmit=e=>{
+ e.preventDefault();
+ const qr1=$('qr1').value,qr2=$('qr2').value;
+ if([qr1,qr2].some(q=>!q||q!==q.trim()||/[\u0000-\u001f\u007f-\u009f]/.test(q))){$('scanError').textContent='请核对电芯码，不能包含控制字符或首尾空白。';return}
+ if(!scanDraft||scanDraft.qr1!==qr1||scanDraft.qr2!==qr2)scanDraft={scan_id:'manual-'+crypto.randomUUID(),qr1,qr2};
+ send('scan',scanDraft,'已接收手动录入的电芯码。')
+};
+function historyRows(rows){
+ const root=$('historyRows');root.replaceChildren();
+ for(const r of rows){
+  const tr=el(root,'tr'),stamp=el(tr,'td',r.scanned_at.slice(11,23));
+  el(stamp,'small','#'+r.id);stamp.title=r.scanned_at+' · '+r.scan_id;
+  codes(tr,r);
+  const batch=el(tr,'td',r.cycle==null?'未分批':'第 '+r.cycle+' 批 · 槽 '+r.slot);
+  if(r.retest)el(batch,'small','调试复测','review');
+  if(r.measured_at)el(batch,'small',r.measured_at.slice(0,19).replace('T',' '));
+  readings(tr,r);el(tr,'td',r.limits?.v_min==null?'—':formatLimits(r.limits),'sub');
+  verdict(tr,r);el(tr,'td',r.reason||'—','sub')
+ }
+}
+async function historyFor(n){
+ const id=++historyVersion,day=$('day').value;
+ for(const key of ['historyStats','historyTable','pager','export'])$(key).hidden=true;
+ if(!day){$('historyStatus').textContent='请选择扫码日期。';return}
+ $('historyStatus').textContent='正在读取当日记录…';
+ try{
+  const result=await request('history?day='+encodeURIComponent(day)+'&page='+n);
+  if(id!==historyVersion)return;
+  page=result.page;stats('historyStats',day,result);$('historyStats').hidden=false;
+  $('historyStatus').textContent=result.rows.length?'':'该日暂无扫码记录。';
+  if(!result.rows.length)return;
+  historyRows(result.rows);$('historyTable').hidden=$('export').hidden=$('pager').hidden=false;
+  $('export').href='/m2/export?day='+encodeURIComponent(day);
+  $('range').textContent='共 '+(result.total+(result.cleared??0)+(result.retested??0))+' 条记录　·　第 '+page+' / '+result.pages+' 页';
+  $('prev').disabled=page<=1;$('next').disabled=page>=result.pages
+ }catch(e){if(id===historyVersion)$('historyStatus').textContent=e.message}
+}
+$('query').onclick=$('day').onchange=()=>historyFor(1);
+$('today').onclick=()=>{if(state){$('day').value=state.today;historyFor(1)}};
+$('prev').onclick=()=>historyFor(page-1);$('next').onclick=()=>historyFor(page+1);
+for(const tab of $('tabs').children)tab.onclick=()=>{
+ for(const item of $('tabs').children){
+  $(item.dataset.view).hidden=item!==tab;
+  if(item===tab)item.setAttribute('aria-current','page');else item.removeAttribute('aria-current')
+ }
+ $('credentials').open=false;maskKeys();
+ if(tab.dataset.view==='historyView')historyFor(1)
+};
+refresh();setInterval(refresh,1000);
+</script>
+</html>

@@ -1,0 +1,47 @@
+/* ---- setup.html : 设备设置 ---- */
+.brand{font-size:18px;font-weight:700}
+.brand b{font-size:18px;letter-spacing:.02em;color:var(--g900);margin-right:8px}
+#version{color:var(--g700);font:13px var(--mono)}
+a{color:var(--g900);text-decoration:none}
+a:hover{text-decoration:underline;text-underline-offset:4px}
+h2{font-size:20px}
+button,input,select{color:var(--g900);background:#fff;border-radius:8px;border:1px solid var(--g600)}
+input:hover,select:hover{border-color:#000}
+button{border-color:var(--k);color:var(--k);font-weight:700}
+button:hover{border-color:var(--kh);background:var(--k200);color:var(--kh)}
+button:disabled{opacity:1;border-color:var(--g300);color:var(--g300);background:#fff}
+button:focus-visible,input:focus,select:focus{outline:4px solid #000;outline-offset:2px}
+input[type=checkbox]{accent-color:var(--k);width:22px;height:22px}
+
+/* machine tabs */
+nav{display:flex;gap:0;align-items:flex-end;border-bottom:1px solid var(--g420)}
+nav button{flex:0 1 auto;border:1px solid var(--g420);border-bottom:0;border-radius:0;margin-right:-1px;padding:12px 20px;color:var(--g800);background:#fff;font-weight:400;gap:10px}
+nav button:hover{border-color:var(--g420);background:var(--g50);color:var(--g900)}
+nav strong{font-size:16px;font-weight:400}
+nav small{color:var(--g700)}
+nav b{font-size:15px;font-weight:400;color:var(--g700);background:transparent;border-radius:0;width:auto;height:auto}
+nav .active{border-color:var(--g420);border-top:4px solid var(--k);padding-top:9px;padding-bottom:13px;margin-bottom:-1px;box-shadow:none;background:#fff;color:var(--g900)}
+nav .active:hover{border-color:var(--g420);border-top-color:var(--k);background:#fff}
+nav .active strong{font-weight:700}
+nav .active b{background:transparent;color:var(--k);border-color:transparent;font-weight:700}
+.modes .active,#save{background:var(--k);color:#fff;border-color:var(--k)}
+.modes .active:hover{background:var(--kh);color:#fff}
+
+/* flat sections */
+section{background:transparent;margin-top:24px;border:0;border-radius:0;padding:0}
+section+section{border-top:1px solid var(--g420);padding-top:24px}
+.notice,p,small{color:var(--g700)}
+.notice{background:var(--g50);border-radius:8px}
+.warning{background:var(--warnbg);color:var(--warnd)}
+.mapping>div{background:transparent;border:0;border-radius:0;padding:0}
+details{border-top:1px solid var(--g420)}
+summary{color:var(--kh);text-decoration:underline;text-underline-offset:3px}
+#bottom{background:#fff;border-top:1px solid var(--g420);box-shadow:none}
+#error,#notice{color:var(--ng)}
+#save:hover{background:var(--kh);color:#fff}
+#save:disabled{background:var(--g300);border-color:var(--g300);color:var(--g50)}
+#diagnose{color:var(--k);border-color:var(--k)}
+#diagnose:disabled{color:var(--g300);border-color:var(--g300)}
+.grid>button{align-self:end;height:42px;padding-block:0}
+
+@notes{ #form .notice:not(.warning), #form section>p, #info }

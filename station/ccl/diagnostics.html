@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>全设备诊断 · CCL</title><style>*{box-sizing:border-box}body{margin:0;background:#f0f4f7;color:#152f42;font:15px/1.55 "Segoe UI","Microsoft YaHei",sans-serif}
+header{background:#102b40;color:white}main,.bar{max-width:1220px;margin:auto;padding:0 32px}.bar,.line,nav,.actions,.key{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.bar,.line{justify-content:space-between}.bar{min-height:64px}.bar strong{font-size:20px;color:#72e3c9;letter-spacing:2px;margin-right:15px}nav{gap:26px}nav a{color:#c6d8e3;text-decoration:none;padding:18px 0}.current{color:#8bf8d9;border-bottom:3px solid #70e7c6;font-weight:bold}
+h1,h2,p{margin:0}h1{font-size:28px;letter-spacing:1px}h2{font-size:18px}p,small{color:#547085}p{font-size:14px}small{display:block;font-size:13px}.intro{margin:30px 0 24px}.intro p{margin-top:4px}
+button,.btn{background:white;border:1px solid #9eb7c5;border-radius:8px;color:#153a52;line-height:1.4;font-family:inherit;font-weight:600;font-size:15px;padding:11px 18px;cursor:pointer;text-decoration:none}.primary{background:#007568;color:white;border-color:#007568}
+section{background:white;border:1px solid #d3e0e7;border-radius:14px;margin:16px 0;overflow:hidden;box-shadow:0 2px 4px #173c5504}
+.cap,footer{padding:17px 22px}.cap{gap:20px}table{width:100%;border-collapse:collapse;text-align:left;white-space:nowrap}th{color:#536e81;font-weight:500;font-size:13px;background:#f4f8fa;padding:10px 14px}td{padding:17px 14px;border-bottom:1px solid #e3ebef}
+th:first-child,td:first-child{padding-left:22px}th:last-child,td:last-child{text-align:right;padding-right:22px}td:first-child{min-width:185px}
+input[type=checkbox]{margin:0 12px 0 0;accent-color:#007568;width:17px;height:17px;vertical-align:middle}
+td strong{font-size:16px}td small{margin-left:29px}.why{white-space:normal;font-size:14px;max-width:240px;color:#475e70}
+.tag{font-size:13px;font-weight:600;background:#eef2f5;color:#647889;border-radius:6px;padding:5px 10px;display:inline-block}.ok{color:#00684e;background:#e2f6ee}.bad{color:#b12b24;background:#ffedeb}.warn{background:#fff0d6;color:#905000}.key{font-size:14px}.key b{font-size:18px}footer{display:flex;justify-content:space-between;align-items:center}footer a,.link{color:#007568;font-weight:600;text-decoration:none}.switch{display:flex;gap:4px;background:#e7eef1;padding:4px;border-radius:9px}.switch button{padding:6px 15px;background:transparent;border:0;color:#567186;font-size:14px}.switch .selected{color:#006856;background:white;box-shadow:0 1px 3px #142e4222}.note{background:#fff7e7;color:#80500c;padding:12px 19px;border-radius:9px;font-size:14px}.scroll{overflow:auto}.v{font-size:13px;color:#bed1df;margin-left:12px}
+[hidden]{display:none!important}button:disabled{cursor:default;opacity:.52}button:not(:disabled):hover,.btn:hover{box-shadow:0 0 0 3px #00a78b22}
+td small{font-size:12px}.why{min-width:134px;overflow-wrap:anywhere}td .tag{white-space:nowrap}
+td,th{padding-inline:10px}.link{background:none;border:none;padding:0;font-size:14px}
+.fill{padding:18px 22px;display:grid;gap:12px}.fill .check{background:#f3f7f9;padding:10px 14px;border-radius:8px;margin-top:6px}
+.check label,dialog label{display:flex;align-items:center;gap:4px;cursor:pointer}.check input,dialog input{flex-shrink:0}
+dialog{border:1px solid #b7cdd6;border-radius:14px;width:min(600px,95vw);padding:22px;color:inherit;max-height:92vh}
+dialog::backdrop{background:#0c26396b}dialog h2{margin-bottom:6px}dialog .actions{margin-top:20px;justify-content:flex-end}
+dialog fieldset{border:1px solid #d6e3e8;border-radius:8px;margin:8px 0 0;padding:10px 14px}
+fieldset small{margin:5px 0}legend{font-size:14px;font-weight:600}fieldset label{display:inline-flex;gap:0}fieldset input[type=checkbox]{margin-right:4px}
+.reason{padding:10px 0;border-bottom:1px solid #dae3e8;display:grid;grid-template-columns:175px 94px 1fr 80px;align-items:center;gap:10px;overflow-wrap:anywhere}
+.reason b{font-weight:600}#error{color:#b12b24;margin-top:10px}#events{width:100%;height:300px;overflow:auto;white-space:pre-wrap;background:#122b3a;color:#d5f5f2;border-radius:8px;padding:15px;overflow-wrap:anywhere}
+#info{margin-bottom:24px}summary{cursor:pointer}footer{flex-wrap:wrap;gap:8px}
+@media(max-width:860px){.bar,main{padding-inline:14px}.bar{gap:0;padding-top:12px}.reason{grid-template-columns:1fr 1fr}.cap,footer{padding:14px}nav{gap:14px}h1{font-size:24px}.switch button{padding-inline:8px}td,th{padding:11px 6px}td:first-child{min-width:148px}td strong{font-size:14px}.why{min-width:118px}.fill{padding:12px}}
+@media(max-width:650px){header nav{font-size:14px}td,td:first-child,td:last-child{padding:3px;display:inline-block;text-align:left}table,tr,tbody{display:block}tr{padding:10px 12px;border-top:1px solid #d9e4ea}td{border:none}thead{display:none}td:first-child,.why{display:block;max-width:none}.tag{padding:4px;font-size:12px}td[data-key]::before{content:attr(data-key);display:block;font-size:12px;color:#547085}td small{display:inline;margin-left:9px}.intro{margin:18px 0}#card h2{font-size:16px}.switch button{font-size:12px}.btn,button{padding:10px}}
+</style>
+<header><div class="bar"><div><strong>CCL</strong>现场工作台<span class="v" id="version"></span></div><nav><a href="/field">工位测试</a><a class="current" href="/diagnostics">全设备诊断</a><a href="/setup">设备设置</a><a href="/" target="_blank" rel="noopener">本机记录 ↗</a></nav></div></header>
+<main>
+<div class="line intro"><div><h1>全设备诊断</h1><p id="hint">一次检查三台工位的四台仪器和一块切换板，诊断记录单独保存。</p></div>
+<div class="actions"><a id="zip" class="btn" hidden download>↓　导出诊断 ZIP</a><button class="primary" id="go" disabled>▶　 一键诊断</button></div></div>
+<section id="card"><div class="line cap"><h2><span id="count">已选 5 项</span>　<span class="tag" id="status">本机访问</span></h2>
+<div class="switch"><button id="passive" class="selected">仅检查连接与配置</button><button id="live">检查并实测</button></div></div>
+<div class="scroll"><table><thead><tr><th><input type="checkbox" id="all" checked aria-label="全选设备">设备</th><th>配置</th><th>连接</th><th>身份</th><th>实际测量</th><th>结果与原因</th><th>耗时</th></tr></thead><tbody id="rows"></tbody></table></div>
+<footer><div class="key" id="summary">请核对设备设置，点击设备名称可修改。</div><button class="link" id="show" hidden>查看命令与原始回包　›</button></footer></section>
+<p id="error" role="alert"></p>
+<div class="note" id="note">仅检查模式不会复位或测量。切换板建连会关断选路，因此只在授权实测时检查。诊断包包含本次设备信息与原始数据，仅供内部排查。</div>
+<section id="info" hidden><div class="cap"><h2>诊断明细</h2><div id="details"></div><pre id="events" hidden></pre></div></section>
+<dialog id="approve"><h2 id="caption">核对诊断范围</h2><p id="help"></p><div id="checks"></div>
+<div class="actions"><button id="cancel">取消</button><button class="primary" id="confirm">开始检查</button></div></dialog>
+</main>
+<script>
+const $=id=>document.getElementById(id),ids=[1,2,3,4,5,6,7,8];
+const defs={cmp:['CMP180','一号机 · 蓝牙'],usb:['JS320','一号机 · 电压'],switch:['八选一板','一号机 · 选路'],hp:['HP3561-12H','二号机 · 内阻与电压'],cmw:['CMW100','三号机 · 射频']};
+const keys=Object.keys(defs),columns=['配置','连接','身份','实际测量'];
+let config,draft,active=false,pending=false,showing='',busy=false,request,interval;
+const boxes={},cells={};
+function el(p,t,txt='',c=''){let v=document.createElement(t);v.textContent=txt;v.className=c;p.append(v);return v}
+function tag(parent,status){
+ parent.replaceChildren();
+ const [color,sign]=({'成功':['ok','✓ '],'失败':['bad','× '],'运行中':['warn','… ']})[status]||['','— '];
+ return el(parent,'span',sign+status,'tag '+color)
+}
+function selected(){return keys.filter(k=>boxes[k].checked)}
+function count(){
+ $('count').textContent='已选 '+selected().length+' 项';$('all').checked=selected().length===keys.length;
+ $('all').indeterminate=selected().length>0&&!$('all').checked;
+ $('go').disabled=busy||pending||!selected().length||!config
+}
+function lock(v){
+ busy=v;for(let node of [...Object.values(boxes),$('all'),$('live'),$('passive')])node.disabled=v;
+ $('go').textContent=v?'正在诊断…':'▶　 一键诊断';count()
+}
+function selectMode(v){
+ active=v;$('live').classList.toggle('selected',v);$('passive').classList.toggle('selected',!v);
+ $('note').textContent=v?'实测会访问已选设备。请先核对接线与独占状态。诊断结果不作产品放行依据。':'仅检查模式不会复位或测量。切换板建连会关断选路，因此只在授权实测时检查。'
+}
+$('passive').onclick=()=>selectMode(false);$('live').onclick=()=>selectMode(true);
+for(let k of keys){
+ const [name,desc]=defs[k],tr=el($('rows'),'tr'),heading=el(tr,'td');
+ let b=boxes[k]=el(heading,'input');b.type='checkbox';b.checked=true;b.id='pick-'+k;b.onchange=count;b.setAttribute('aria-label',name);
+ let a=el(heading,'a',name,'link');a.href='/setup?mode='+({cmp:'identify',usb:'voltage',switch:'voltage',hp:'hp',cmw:'cmw'})[k];
+ el(heading,'small',desc).id='desc-'+k;
+ const list=cells[k]=columns.map(c=>{let d=el(tr,'td');d.dataset.key=c;tag(d,'未测试');return d});
+ list.push(el(tr,'td','等待诊断','why'),el(tr,'td','—'))
+}
+$('all').onchange=()=>{for(let k of keys)boxes[k].checked=$('all').checked;count()};
+function take(obj,fields){return Object.fromEntries(fields.map(k=>[k,obj?.[k]]))}
+function jobs(){
+ const o=config.m1||{},info={};
+ const radio=['cmp_ip','cmp_port','rf_ports','trigger_s','limits','rx'];
+ let radioMode=config.radio_mode||'identify';
+ if(draft&&['identify','rf','combined'].includes(draft.mode))radioMode=draft.mode==='identify'?'identify':'rf';
+ if(radioMode==='rf')radio.push('attenuation_db');
+ let m={...o,...(draft&&['identify','rf','voltage','combined'].includes(draft.mode)?draft.values:{})};
+ if(radioMode==='identify'){
+  if(draft?.mode!=='identify')m.trigger_s=config.identify_trigger_s??o.trigger_s;
+  m.rx=(draft?.mode==='identify'?draft.values?.rx:null)??config.identify_rx
+ }
+ const v=take(m,['switch_ip','board','serials','reference_ma','resistance_max_ohm']);
+ info.cmp={mode:radioMode,values:take(m,radio),slots:ids.filter(n=>m.rf_ports?.[n])};
+ info.usb={mode:'usb',values:{serials:m.serials||{}},slots:[]};
+ info.switch={mode:'voltage',values:v,slots:ids};
+ info.hp={mode:'hp',values:draft?.mode==='hp'?draft.values:config.hp||{},slots:ids};
+ let c=draft?.mode==='cmw'?draft.values:{...config.cmw,...config.profile};
+ info.cmw={mode:'cmw',values:c,slots:ids.filter(n=>c.routes?.[c.ports?.[n-1]]?.connector)};
+ return info
+}
+function check(parent,title,id,checked=false){
+ const label=el(parent,'label'),box=el(label,'input');box.type='checkbox';box.checked=checked;box.id=id;label.append(title);return box
+}
+function promptRun(){
+ $('error').textContent='';$('checks').replaceChildren();
+ const jobsNow=jobs(),plain=selected(),devices={};
+ const warn={cmp:'允许复位 CMP180，标签已持续广播',usb:'允许直采 USB 电压，未绑定时只识别唯一一台 JS320',switch:'允许选路和关断，已核对实板、接线和 JS320，设备静止',cmw:'允许中止旧测量、配置接收路径并重新触发'};
+ $('caption').textContent=active?'确认设备独占与实测范围':'确认通信协议';
+ $('help').textContent=active?'按实际有料位置勾选。未授权的设备只做可用的基础检查，不会复位或测量。':'未确认 ASCII SCPI 的仪器只检查 TCP，不发送命令。';
+ for(let k of plain){
+  let d=devices[k]=jobsNow[k],v=d.values;
+  if(!active&&!['hp','cmw'].includes(k))continue;
+  let f=el($('checks'),'fieldset');el(f,'legend',defs[k][0]+'　'+(v.cmp_ip||v.switch_ip||v.host||''));
+  if(k==='hp'||k==='cmw')check(f,'已核对该端口支持 ASCII SCPI，允许查询身份','scpi-'+k);
+  if(active){
+   if(k==='hp')warn.hp='已确认仪表空闲、八路 R+V、开启广播。允许电脑切换并保持 BUS，触发一次。请勿按面板测量键';
+   check(f,warn[k],'allow-'+k);
+   if(k==='cmp')el(f,'small',(d.mode==='identify'?'仅验读码，不补偿。':'按设置的衰减采集。')+' 门限 '+v.rx?.threshold+' · ENPower '+v.rx?.enpower+' dBm');
+   if(k!=='usb'){
+    let group=el(f,'div','','key');
+    if(!d.slots.length)el(f,'small','缺少槽位配置，仍可检查连接');
+    const preferred=draft?.picked?.[k]||[];
+    for(let n of d.slots)check(group,'槽 '+n+(k==='cmp'?' · '+v.rf_ports[n]:''),'slot-'+k+n,preferred.length?preferred.includes(n):d.slots.length===1)
+   }
+  }
+ }
+ request={devices,stamp:config.stamp};
+ $('confirm').textContent=active?'确认并开始诊断':'开始检查';
+ if(!$('checks').childElementCount)submit();else $('approve').showModal()
+}
+$('go').onclick=promptRun;
+$('cancel').onclick=()=>$('approve').close();
+$('confirm').onclick=()=>{$('approve').close();submit()};
+
+async function submit(){
+ if(pending||busy)return;
+ for(let [k,d] of Object.entries(request.devices)){
+  d.scpi=$('scpi-'+k)?.checked===true;
+  d.measure=active&&$('allow-'+k)?.checked===true;
+  if(d.measure)d.consent=d.mode;
+  if(k==='hp')d.set_bus=d.measure;
+  d.slots=d.measure?d.slots.filter(n=>$('slot-'+k+n)?.checked):[];
+ }
+ pending=true;lock(true);clearTimeout(interval);$('hint').textContent='本次诊断记录单独保存，未授权的实测步骤会跳过。';
+ $('zip').hidden=$('show').hidden=$('events').hidden=true;
+ try{
+  let response=await fetch('/diagnose',{method:'POST',headers:{'Content-Type':'application/json','X-Panel':config.token},body:JSON.stringify(request)});
+  let v=await response.json();if(!response.ok)throw new Error(v.error);
+  render(v)
+ }catch(e){$('error').textContent=e.message;lock(false)}
+ finally{pending=false;count();schedule()}
+}
+function render(v){
+ if(!v.key){lock(false);return}
+ lock(v.busy);
+ $('info').hidden=false;$('details').replaceChildren();
+ let fail=0,ok=0,skip=0;
+ if(v.key!==showing){
+  $('events').hidden=true;showing=v.key;
+  if(!v.busy)$('hint').textContent='以下为上一次诊断结果。修改设备设置后，请重新诊断。'
+ }
+ for(let k of keys){
+  const steps=v.steps.filter(s=>s.group===k),chosen=v.groups.includes(k);
+  let total=0,first=steps.find(s=>s.status==='失败'),skipped=steps.find(s=>s.status==='未测试');
+  for(let i=0;i<4;i++){
+   const s=steps[i],cell=cells[k][i],label=s?.status||'未测试';
+   let t=tag(cell,label);t.title=s?.reason||'';
+   if(!s)continue;
+   total+=s.ms;
+   let row=el($('details'),'div','','reason');
+   el(row,'b',defs[k][0]+' · '+columns[i]);tag(el(row,'span'),label);el(row,'div',s.reason||s.name);el(row,'small',s.ms+' ms')
+  }
+  let text=first?.reason||skipped?.reason||steps.at(-1)?.reason||'';
+  if(!chosen)text='未选择';
+  else if(v.busy&&steps.length<4)text=first?.reason||'正在检查…';
+  else if(first)fail++;else if(skipped||steps.length<4)skip++;else ok++;
+  cells[k][4].textContent=text||'等待诊断';cells[k][5].textContent=chosen?(total/1000).toFixed(2)+' s':'—'
+ }
+ $('status').textContent=v.busy?'运行中':v.ready?'已保存':'未完成';
+ $('summary').textContent=v.busy?'正在执行第 '+v.steps.length+' 项检查…':ok+' 项检查完成　'+fail+' 项需排查　'+skip+' 项未完整测试';
+ $('zip').hidden=$('show').hidden=!v.ready;$('zip').href='/download/'+v.key;
+ if(v.error)$('error').textContent=v.error
+}
+function schedule(){clearTimeout(interval);if(busy)interval=setTimeout(poll,550)}
+async function poll(){
+ try{const r=await fetch('/diagnosis');render(await r.json())}
+ catch(e){$('error').textContent='连接中断，请重新打开工作台。'+e.message}
+ schedule()
+}
+$('show').onclick=async()=>{
+ const t=$('events');if(!t.hidden){t.hidden=true;return}
+ let r=await fetch('/traffic');if(!r.ok)return;
+ let data=await r.json();t.textContent=data.events.map(e=>[e.group,e.device,e.op,e.ms?.toFixed(2)+'ms',e.text??JSON.stringify(e.args||''),e.error||''].join(' ')).join('\n')||'本次没有发送设备命令';
+ t.hidden=false;t.scrollIntoView({block:'nearest'})
+};
+async function init(){
+ config=await (await fetch('/settings')).json();
+ $('version').textContent='v'+config.version;
+ if(config.notice)$('error').textContent=config.notice;
+ const raw=sessionStorage.getItem('ccl-draft');
+ if(raw){sessionStorage.removeItem('ccl-draft');const data=JSON.parse(raw);
+  if(data.stamp===config.stamp){draft=data;if(data.values)$('hint').textContent='已带入当前页面参数，仅用于本次诊断。未保存的设置不会覆盖本机配置。'}}
+ const o=jobs();
+ $('desc-cmp').textContent='一号机 · '+(o.cmp.mode==='identify'?'仅验读码':'蓝牙射频');
+ $('pick-cmp').parentElement.querySelector('a').href='/setup?mode='+o.cmp.mode;
+ for(let k of keys){
+  const v=o[k].values;
+  cells[k][4].textContent=k==='usb'?(Object.values(v.serials).filter(Boolean).join('、')||'自动识别单台'):(v.cmp_ip||v.host||v.switch_ip||'待设置地址')
+ }
+ await poll()
+}
+init().catch(e=>{$('error').textContent=e.message});
+</script></html>

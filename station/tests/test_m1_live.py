@@ -60,21 +60,34 @@ class Stand:
     def query(self, ctrl):
         return self.active.get(ctrl,0)
 
-    def publish(self, ctrl, state):
+    def publish(self, ctrl, state, timeout=None):
         self.active[ctrl] = state
 
     @contextmanager
     def subscribe(self, topic, flags, cb, timeout):
+        if not self.ready:
+            self.warmups = getattr(self, "warmups", 0) + 1
+            utc = m.m1_clock.now()
+            for i in range(2):
+                cb(topic, dict(field_id=2, utc=utc+i, data=np.zeros(1, np.float32),
+                               sample_id=i*16, sample_rate=16000000, decimate_factor=16))
+            yield
+            return
         _, seq, a, b = self.ready.split()
         slot = int(a if "ALPHA" in topic else b)
         v = np.full(200000, 3+slot/100, np.float32)
         if self.fail != "flat":
             for i in (20000,70000,120000):
                 v[i:i+1000] -= .20 if self.fail == "deep" else .0725
-        utc = int(m.js.time64.now())
+        utc = m.m1_clock.now()
         block = dict(field_id=2, sample_rate=16000000, decimate_factor=16, sample_id=10000000*int(seq),
                      data=v[:100000], utc=utc)
-        cb(topic, dict(block, utc=utc-(1<<30), data=np.zeros(200000,np.float32)))
+        if self.cfg["board"] == m.EIGHT_TO_ONE:
+            self.counter = getattr(self, "counter", 0) + 10000000
+            block.update(sample_id=self.counter, utc=getattr(self, "device_utc", utc))
+            cb(topic, dict(block, sample_id=self.counter-3200000, data=np.zeros(200000,np.float32)))
+        else:
+            cb(topic, dict(block, utc=utc-(1<<30), data=np.zeros(200000,np.float32)))
         cb(topic, block)
         block.update(sample_id=block["sample_id"]+1600000, data=v[100000:])
         if self.fail == "gap":
@@ -94,8 +107,9 @@ class Stand:
     def prepare(self, port, attenuation_db):
         self.log.append("prepare "+port)
 
-    def measure(self, port, attenuation_db, budget_s):
+    def measure(self, port, attenuation_db, budget_s, hard_budget=False):
         self.log.append("measure "+port)
+        self.hard_budgets = getattr(self, "hard_budgets", []) + [hard_budget]
         if self.fail == "timeout":
             raise TimeoutError("RF timeout")
         return dict(port="RF2.8" if self.fail == "port" else port,
@@ -308,12 +322,13 @@ class TestLive(TestCase):
 
     def test_deadline(self):
         s = m.BoardSocket(self.bench)
-        s.deadline = m.monotonic()+.05
-        s.settimeout(.5)
-        self.assertLessEqual(self.bench.waits[-1], .05)
-        s.deadline = m.monotonic()-.01
-        with self.assertRaises(TimeoutError):
+        s.deadline = 1.0625
+        with patch.object(m, "monotonic", side_effect=[1.0, 1.0625, 1.125]):
             s.settimeout(.5)
+            self.assertEqual(self.bench.waits[-1], .0625)
+            for _ in range(2):
+                with self.assertRaises(TimeoutError):
+                    s.settimeout(.5)
 
     def test_abort_before_unsubscribe_and_no_next_slot(self):
         parent = self.out

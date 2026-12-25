@@ -40,7 +40,7 @@ class CellTests(unittest.TestCase):
         if limits:
             args += ["--voltage", "2.8", "3.3", "--resistance-lt", "10"]
         if raw is None:
-            args += ["--host", "192.0.2.1", "--port", "502", "--confirm-scpi"]
+            args += ["--host", "192.0.2.1", "--port", "502", "--confirm-scpi", "--set-bus"]
         else:
             source = self.root / "hp.raw"
             source.write_bytes(raw)
@@ -138,15 +138,19 @@ class CellTests(unittest.TestCase):
     def test_stop_during_read_preserves_raw_bytes_without_retriggering(self):
         stop = Event()
 
+        replies = iter([TimeoutError, b"Hopetech,3561,V4.2.1\n", b"RV\n", b"BUS\n", b"BUS\n", TimeoutError])
         def receive(_):
-            if not self.sock.sendall.called:
-                raise TimeoutError
+            if self.sock.sendall.call_count < 6:
+                item = next(replies)
+                if item is TimeoutError:
+                    raise TimeoutError
+                return item
             stop.set()
             return SCAN[:25]
 
         self.sock.recv.side_effect = receive
         report = self.run_batch(codes({}), raw=None, stop=stop)
-        self.sock.sendall.assert_called_once_with(b"TRG\n")
+        self.assertEqual([call.args[0] for call in self.sock.sendall.call_args_list].count(b"TRG\n"), 1)
         self.assertEqual(self.preview["hold_mask"], 5)
         self.assertEqual((self.batch / "hp.raw").read_bytes(), SCAN[:25])
         self.assertTrue(report["errors"])

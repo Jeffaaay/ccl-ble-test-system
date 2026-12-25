@@ -1,4 +1,4 @@
-"""One operator, one local instrument set. Only the terminal selects the driver and settings."""
+"""One operator, one local instrument set."""
 from hashlib import sha256
 from ipaddress import IPv4Address
 import json
@@ -49,6 +49,8 @@ class Panel:
         self.busy = False
         self.cycle = None
         self.worker = None
+        self.usb_session = None
+        self.background_ref = None
         self.message = "待机，未连接仪器"
         self.run = None
         self.token = secrets.token_hex(24)
@@ -77,13 +79,14 @@ class Panel:
             host = str(IPv4Address(str(hp["host"])))
             if type(hp["port"]) is not int or not 1 <= hp["port"] <= 65535:
                 raise ValueError("请填写已确认的电池仪 SCPI 端口")
-            self.args = ["hp","--host",host,"--port",str(hp["port"]),"--confirm-scpi",
+            self.args = ["hp","--host",host,"--port",str(hp["port"]),"--confirm-scpi","--set-bus",
                          "--channels",mapping(hp["channels"],12)]
             if hp["voltage"] is not None or hp["resistance_lt"] is not None:
                 self.args.extend(["--voltage", *numbers(hp["voltage"],2),
                                   "--resistance-lt", *numbers([hp["resistance_lt"]],1)])
-            return "HP3561-12H 电检", {k: hp[k] for k in
-                    ("host","port","channels","cells_per_slot","voltage","resistance_lt")}
+            recipe = {k: hp[k] for k in
+                      ("host","port","channels","cells_per_slot","voltage","resistance_lt")}
+            return "HP3561-12H 电检", recipe
         cmw = cfg["cmw"]
         self.profile = self.base / "cmw.local.json"
         self.snapshot = self.profile.read_bytes()
@@ -103,9 +106,36 @@ class Panel:
 
     def state(self):
         with self.lock:
+            usb_state = self.usb_session.state if self.usb_session is not None else None
             return dict(machine=self.machine, source=self.source, title=self.title, width=self.width,
                         recipe=self.recipe, busy=self.busy, cycle=self.cycle, message=self.message,
-                        run=self.run, token=self.token)
+                        run=self.run, token=self.token, usb_state=usb_state)
+
+    def prepare_usb(self):
+        with self.lock:
+            if self.busy or self.usb_session is None:
+                raise ValueError("请先在空闲工位选择八选一电压采集")
+            try:
+                elapsed = self.usb_session.prepare(self.cfg)
+            except Exception as exc:
+                self.message = "准备未完成，请核对 JS320 连接和占用状态"
+                raise ValueError(f"{self.message} · {exc}") from exc
+            self.message = f"JS320 准备耗时 {elapsed:.1f} ms，未选通板卡"
+
+    def release_usb(self):
+        with self.lock:
+            usb = self.usb_session
+            if usb is None:
+                return
+            if self.busy:
+                raise ValueError("请等本批测量结束后再释放 JS320")
+            if usb.state in ("ready", "removed"):
+                try:
+                    usb.close()
+                except Exception as exc:
+                    self.message = "JS320 释放异常，请退出工作台并检查设备"
+                    raise ValueError(self.message) from exc
+                self.message = "已释放 JS320"
 
     def codes(self, data, slots):
         codes = data.get("codes", {})
@@ -138,11 +168,17 @@ class Panel:
 
     def start(self, data):
         cycle, slots = cycle_number(data["cycle"]), data["slots"]
+        background = data.get("background_scan", False)
+        identify = self.source == "rf" and self.machine == 1 and self.cfg.get("diagnostic_id_only") is True
+        if type(background) is not bool or (background and not identify):
+            raise ValueError("请在一号机仅验读码模式进行空槽扫描")
         if (not isinstance(slots, list) or not slots or
                 not all(type(s) is int and 1 <= s <= 8 for s in slots) or len(set(slots)) != len(slots)):
             raise ValueError("请选择有料槽位 1–8")
         if data.get("confirmed") is not True:
             raise ValueError("请核对接线、仪器独占与配方")
+        if self.machine == 2 and data.get("set_bus") is not True:
+            raise ValueError("请刷新页面，确认由电脑设置 BUS 并触发一次")
         slots = sorted(slots)
         codes = self.codes(data, slots)
         with self.lock:
@@ -164,8 +200,13 @@ class Panel:
                 argv[argv.index("--scpi-profile")+1] = str(pinned)
             qr.write_text(dump(codes), encoding="utf8")
             (reservation / "batch.json").write_text(dump(dict(folder=folder.name, slots=slots)), encoding="utf8")
+            if identify:
+                if background:
+                    self.background_ref = None
+                argv = dict(background_scan=background, background_ref=self.background_ref)
             self.busy, self.cycle, self.run = True, cycle, None
-            self.message = "采集中，请保持工件和接线不动"
+            self.message = ("正在切换 BUS 并等待仪表上传，请勿按面板测量键"
+                            if self.machine == 2 else "采集中，请保持工件和接线不动")
             self.stop.clear()
             try:
                 self.worker = threading.Thread(target=self._collect, args=(cycle, slots, folder, argv), daemon=False)
@@ -175,19 +216,37 @@ class Panel:
                 self.message = "无法启动采集任务，原批号已保留，请检查电脑后换新批号"
                 raise ValueError(self.message) from exc
 
+    def measure(self, cycle, slots, folder, argv):
+        if self.machine == 1:
+            return m1_live.execute(self.cfg, self.source, slots, cycle, self.root, stop=self.stop, folder=folder,
+                                   usb_session=self.usb_session, **(argv or {}))
+        return m23_live.main(argv, stop=self.stop, folder=folder)
+
     def _collect(self, cycle, slots, folder, argv):
         run = None
         try:
-            if self.machine == 1:
-                m1_live.execute(self.cfg, self.source, slots, cycle, self.root, stop=self.stop, folder=folder)
-            else:
-                m23_live.main(argv, stop=self.stop, folder=folder)
+            self.measure(cycle, slots, folder, argv)
             run = _project(folder / "report.json", self.machine, cycle, self.source)
             message = "采集有异常，请检查记录" if run["error_count"] else "已保存，请按槽位核对"
+            if self.machine == 2:
+                message = ("本批待核，请查看下方原因" if run["error_count"]
+                           else "已收到八路回包，试测待核")
         except (Exception, SystemExit) as exc:
             print(f"批次 {cycle} 未完成 {type(exc).__name__} {exc}", flush=True)
             message = "未完成，详见启动窗口，禁止按上批结果放行"
         with self.lock:
+            if self.usb_session is not None and (not run or run["error_count"] or self.stop.is_set()):
+                try:
+                    self.usb_session.close()
+                except Exception as exc:
+                    print(f"JS320 释放异常 {exc}", flush=True)
+                if self.usb_session.faulted:
+                    message = "JS320 释放异常，请退出工作台并检查设备"
+            if run and run.get("background_scan") and not run["error_count"] and not self.stop.is_set():
+                self.background_ref = dict(cycle=cycle, slots=slots,
+                                           ids=sorted({i for s in run["slots"] for i in s.get("air_ids", [])}))
+                message = ("空槽读到广播，请先排查干扰" if self.background_ref["ids"]
+                           else "空槽扫描结束，本次未解出可靠 ID")
             self.message = message
             self.busy, self.run = False, run
 
@@ -225,6 +284,9 @@ class Panel:
 class LiveHandler(FieldHandler):
     panel_url = "/field"
 
+    def panel_state(self):
+        return self.server.panel.state()
+
     def do_GET(self):
         if not self.local():
             return self.reply({}, 403)
@@ -234,11 +296,22 @@ class LiveHandler(FieldHandler):
             return self.reply(self.server.panel.state())
         super().do_GET()
 
-    def do_POST(self):
+    def action(self, data):
         p = self.server.panel
+        if self.path == "/start":
+            p.start(data)
+        elif self.path == "/stop":
+            p.cancel(data["cycle"])
+        elif self.path == "/supplement":
+            p.supplement(data)
+        else:
+            return self.reply({}, 404)
+        return self.reply(self.panel_state())
+
+    def do_POST(self):
         if (not self.local() or self.headers.get_all("Origin") != ["http://" + self.server.address] or
                 self.headers.get("Content-Type") != "application/json" or
-                self.headers.get("X-Panel") != p.token):
+                len(self.headers.get_all("X-Panel", [])) != 1):
             return self.reply({"error": "请从本机工作台操作"}, 403)
         try:
             size = int(self.headers.get("Content-Length", 0))
@@ -248,14 +321,8 @@ class LiveHandler(FieldHandler):
             if not isinstance(data, dict):
                 raise ValueError("无效请求")
             with self.server.operation_lock:
-                if self.path == "/start":
-                    p.start(data)
-                elif self.path == "/stop":
-                    p.cancel(data["cycle"])
-                elif self.path == "/supplement":
-                    p.supplement(data)
-                else:
-                    return self.reply({}, 404)
-            return self.reply(p.state())
+                if self.headers.get("X-Panel") != self.server.panel.token:
+                    return self.reply({"error": "设置已更改，请刷新工作台"}, 403)
+                return self.action(data)
         except (KeyError, ValueError, TypeError, OSError, OverflowError, RecursionError) as exc:
             return self.reply({"error": str(exc) if isinstance(exc, ValueError) else "检查设置和本机记录"}, 400)

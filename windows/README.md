@@ -36,6 +36,6 @@ $process.ExitCode
 
 ## 电脑软件
 
-完整解压 `CCL-Field-v0.2.3-Windows-x64.zip`，各机运行 `CCL-Field.exe`。菜单 0 离线自检，9 现场网页，10 查记录，11 为一号机首次绑定八选一板和一台 JS320。电脑程序、固件各自有独立版本号。
+完整解压 `CCL-Field-v0.4.13-Windows-x64.zip`，各机运行 `CCL-Field.exe`。菜单 0 离线自检，9 现场网页，10 查记录，11 为一号机首次绑定八选一板和一台 JS320。电脑程序、固件各自有独立版本号。
 
 只下载发布包、没有克隆仓库时，解压 `CCL-Switch-8TO1-v0.1.0-Quickstart-Windows.zip`，按包内说明使用 `Flash-8TO1.cmd`。两个入口使用同一份固件，选一个烧一次即可。

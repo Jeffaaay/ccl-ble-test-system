@@ -1,5 +1,6 @@
 """Build one reproducible offline handoff from the two checked Windows releases."""
 from hashlib import sha256
+from io import BytesIO
 from pathlib import Path, PurePosixPath
 import re
 from tempfile import NamedTemporaryFile
@@ -56,7 +57,13 @@ def build(folder=ROOT / "windows", target=ROOT / "dist" / (NAME + ".zip")):
         with ZipFile(pending, "w") as out:
             guide = (GUIDE / "guide.txt").read_text("utf8").format(app=app, firmware=firmware)
             add("先看这里.txt", guide.replace("\n", "\r\n").encode("utf-8-sig"))
-            add("启动测试.cmd", (GUIDE / "Start.cmd").read_text("ascii").replace("\n", "\r\n").encode("ascii"))
+            application = entries["Station"][0]
+            with ZipFile(application) as station:
+                size = station.getinfo(application.stem + "/_internal/base_library.zip").file_size
+            launcher = (GUIDE / "Start.cmd").read_text("ascii").replace("@LIB_BYTES@", str(size)).replace("\n", "\r\n")
+            for name, action in (("启动测试", "web"), ("启动排查", "manual"), ("调试工具", "menu")):
+                add(name + ".cmd", launcher.replace('if "%~1"=="" goto web',
+                                                  f'if "%~1"=="" goto {action}').encode("ascii"))
             for role in PATTERNS:
                 path, version = entries[role]
                 with ZipFile(path) as src:
@@ -79,9 +86,19 @@ def build(folder=ROOT / "windows", target=ROOT / "dist" / (NAME + ".zip")):
                         elif name.endswith(".bin") and f"HELLO 8TO1 {version[1:]}\n".encode() not in data:
                             raise ValueError("Wrong firmware identity")
                         add(role + "/" + name, data)
+                        if role == "Station" and name == "_internal/base_library.zip":
+                            with ZipFile(BytesIO(data)) as library:
+                                for module in library.infolist():
+                                    if module.is_dir():
+                                        continue
+                                    if not re.fullmatch(r"(?:\w+/)*\w+\.pyc", module.filename):
+                                        raise ValueError(f"Unexpected runtime module: {module.filename}")
+                                    add("Station/_internal/" + module.filename, library.read(module))
         with ZipFile(pending) as check:
             files = set(check.namelist())
             required = {"Station/CCL-Field.exe", "M1-8TO1-PA3/先看这里.txt", "Station/现场先看.txt"}
+            required.update("Station/_internal/" + name for name in
+                            ("base_library.zip", "encodings/__init__.pyc", "encodings/utf_8.pyc", "codecs.pyc"))
             required.update(f"M1-8TO1-PA3/{command}-8TO1.{ext}"
                             for command in ("Flash", "Test") for ext in ("cmd", "ps1"))
             for ext in ("hex", "bin"):

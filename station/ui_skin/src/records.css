@@ -1,0 +1,33 @@
+/* ---- field_console.html : 本机记录 ---- */
+.bar{color:var(--g700);font-size:14px;justify-content:flex-start;gap:20px}
+.bar>b{margin-right:auto}
+.bar b{font-size:18px;color:var(--g900)}
+.bar span{color:var(--g900);letter-spacing:.02em;margin-right:8px}
+a{color:var(--kh);text-decoration:underline;text-underline-offset:3px}
+p{color:var(--g700)}
+h2{font-size:20px}
+nav{border-bottom:1px solid var(--g420)}
+button,input,select{border:1px solid var(--g600);border-radius:8px;background:#fff;color:var(--g900)}
+button{border-color:var(--k);color:var(--k);font-weight:700}
+button:hover,select:hover{border-color:var(--kh)}
+button:hover{background:var(--k200);color:var(--kh)}
+input:hover,select:hover{border-color:#000}
+nav button{font-weight:400;border:none;border-radius:0;background:none;color:var(--g800);border-bottom:4px solid transparent}
+nav button:hover{background:var(--g50);color:var(--g900);border-bottom-color:var(--g420)}
+nav button[aria-pressed=true]{border-color:var(--k);color:var(--k);font-weight:700}
+nav button[aria-pressed=true]:hover{background:#fff;color:var(--k);border-bottom-color:var(--k)}
+form button[type=submit]{background:var(--k);color:#fff;border-color:var(--k);font-weight:700}
+form button[type=submit]:hover{background:var(--kh);color:#fff}
+section{background:transparent;border:0;border-top:1px solid var(--g420);border-radius:0;padding:20px 0 0}
+.OK{color:var(--okd)}
+.NG{color:var(--ng)}
+.HOLD,#notice,#message{color:var(--warn)}
+.EMPTY{color:var(--g700)}
+td,th{border-bottom:1px solid var(--g420)}
+th{color:var(--g900);font-weight:700;background:var(--g100);border-bottom-color:var(--g900)}
+td:first-child,th:first-child{padding-left:16px}
+tbody tr:hover{background:var(--g50)}
+tbody .match{background:var(--k50);box-shadow:inset 4px 0 var(--k)}
+footer{color:var(--g700)}
+
+@notes{ main>.row>div>p, main>footer }

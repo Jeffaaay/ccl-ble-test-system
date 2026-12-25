@@ -72,7 +72,7 @@ class VoltageDriver:
         assert topic == self.path + "/s/v/ctrl"
         return 0
 
-    def publish(self, topic, value):
+    def publish(self, topic, value, timeout=None):
         assert topic == self.path + "/s/v/ctrl"
         self.writes.append(value)
 
@@ -86,10 +86,20 @@ class VoltageDriver:
     @contextmanager
     def subscribe(self, topic, mode, receiver, timeout):
         assert topic == self.path + "/s/v/!data" and mode == "pub" and timeout > 0
+        if not self.writes:
+            for i in range(2):
+                receiver(topic, dict(field_id=m1.js.Field.VOLTAGE, utc=self.now + i, data=self.samples[:1],
+                                     sample_id=i*2, sample_rate=2000000, decimate_factor=2))
+            yield
+            return
         self.receiver = receiver
         # A pre-READY fragment, if incorrectly accepted, breaks continuity.
-        self.emit(900, 950, 0)
-        self.origin = int(m1.js.time64.now())
+        if len(self.writes) == 3:
+            receiver(topic, dict(field_id=m1.js.Field.VOLTAGE, utc=0, data=self.samples[:50],
+                                 sample_id=3900, sample_rate=2000000, decimate_factor=2))
+        else:
+            self.emit(900, 950, 0)
+        self.origin = m1.m1_clock.now()
         try:
             yield
         finally:
@@ -144,14 +154,14 @@ class SlotSixIntegration(unittest.TestCase):
               patch("socket.socket", side_effect=AssertionError("unexpected real socket")),
               patch("select.select", side_effect=ready),
               patch.object(m1.js, "Driver", return_value=nullcontext(usb)),
-              patch.object(m1.js.time64, "now", side_effect=lambda: usb.now),
+              patch.object(m1.m1_clock, "now", side_effect=lambda: usb.now),
               redirect_stdout(StringIO()), redirect_stderr(StringIO())):
             code = m1.execute(cfg, "combined", [6], 17, out)
         self.assertFalse(endpoints)
         self.assertTrue(board.closed and radio.closed)
         self.assertFalse(board.selected)
         self.assertEqual(board.commands.count("OFF"), 1)
-        self.assertEqual(usb.writes, [1, 0])
+        self.assertEqual(usb.writes, [1, 0, 1, 0] if eight_to_one else [1, 0])
         self.assertIsNone(usb.receiver)
         self.assertIn('ROUT:BLU:MEAS:SPAT "RF2.6"', radio.commands)
         self.assertIn("CONFigure:BLUetooth:MEAS:RFSettings:EATTenuation 7.5", radio.commands)

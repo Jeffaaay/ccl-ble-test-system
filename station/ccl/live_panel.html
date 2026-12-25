@@ -25,48 +25,83 @@ article:has(input:checked){background:#f2fbf8;border-color:#74bdb0}article label
 article small{font-size:13px}#state{color:var(--green);font-weight:600}#error{color:var(--red);font-weight:600;overflow-wrap:anywhere}
 .OK{color:var(--green);background:#e8f8f3}.HOLD{background:#fff7df;color:#874d00}.NG{color:var(--red);background:#fff0f2}
 .EMPTY{background:#f5f7f8;color:var(--muted)}summary{cursor:pointer;color:#28596d}
+.result article{align-content:start}.radioInfo{font-size:13px}.radioInfo small{display:block}
+.radioInfo div{margin-top:6px;padding-top:6px;border-top:1px solid #dfd6bc}.radioAlert{color:var(--red)}
+.rfRows{display:grid;gap:4px;padding-block:6px;border-block:1px solid #66778436;font-size:13px;color:var(--ink);font-variant-numeric:tabular-nums}
+.rfRows>div{display:grid;grid-template-columns:max-content 1fr;gap:8px;align-items:baseline}
+.rfRows span{display:flex;gap:1px 5px;flex-wrap:wrap}
+.rfRows small{white-space:nowrap;margin-left:auto}
+#usbSession:not([hidden]){display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:15px;padding:12px;background:#eff7f7;border-radius:8px}
+#usbSession button{padding:6px 12px;color:var(--green)}#usbLabel{font-size:14px}
+#usbLabel[data-state=removed],#usbLabel[data-state=fault]{color:var(--red)}
+#meas1Status:not(:empty){margin-top:12px;color:var(--green);overflow-wrap:anywhere}
+#timing{margin-top:8px;font-size:14px}
+#m1Line,#m2Line{background:#b9f7e7;color:#123449;padding:6px 12px;border-radius:6px;font-weight:600;text-decoration:none;margin-right:15px}
 dl{display:grid;grid-template-columns:max-content auto;gap:5px 15px;font-size:14px}dd{margin:0;overflow-wrap:anywhere}
 @media(max-width:880px){#slots,.result{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:510px){#slots,.result{grid-template-columns:1fr}section{padding:14px}h1{font-size:20px}dl{display:block}dd{margin-bottom:10px}}
 </style>
-<header><div class="bar"><div><b>CCL</b>现场工作台</div><a href="/" target="_blank" rel="noopener">本机记录 ↗</a></div></header>
+<header><div class="bar"><div><b>CCL</b>现场工作台</div><div><span id="deskLinks" hidden><a id="m1Line" hidden href="/m1">一号机产线工作台</a><a id="m2Line" hidden href="/m2">二号机产线工作台</a><a href="/diagnostics">全设备诊断</a>　 <a href="/setup">设备设置</a>　 </span><a href="/" target="_blank" rel="noopener">本机记录 ↗</a></div></div></header>
 <main>
 <div class="row"><h1 id="title">正在读取机台</h1><span id="state" role="status"></span></div>
 <p id="note"></p>
 <section>
 <div class="row"><label>测试批号　<input id="cycle" type="number" min="1" max="2147483647" step="1" placeholder="输入正整数"></label>
-<div><button id="all">全选八槽</button> <button id="clear">清空</button></div></div>
+<div><button id="all">全选可用槽</button> <button id="clear">清空</button></div></div>
 <div id="slots"></div>
-<div class="actions"><button id="start" disabled>启动本批</button><button id="stop" disabled>停止后续测量</button>
+<div id="usbSession" hidden><button id="usbAction">准备 JS320</button><p id="usbLabel" role="status"></p></div>
+<div class="actions"><button id="start" disabled>启动本批</button><button id="background" hidden disabled>空槽扫描</button><button id="releaseMeas1" hidden disabled>释放 MEAS1</button><button id="diagnose" hidden>一键诊断</button><button id="js320Test" hidden>JS320 单独测试</button><button id="stop" disabled>停止后续测量</button>
 <button id="add" hidden>补录原批电芯码</button><p id="error" role="alert"></p></div>
+<p id="meas1Status" role="status"></p>
 </section>
 <section><div class="row"><h2 id="batch">本次结果</h2><small id="elapsed"></small></div>
 <div id="details"><p>启动前请核对槽位和仪器。此页不控制 PLC、喷码或贴标。</p></div></section>
 <section><details><summary>查看当前配方及端口</summary><dl id="settings"></dl></details></section>
-<p>停止会等待当前仪器操作退出。关闭网页不会停止测量。退出工作台请在启动窗口按 Ctrl+C。</p>
+<p>停止会等待当前仪器操作退出。关闭网页不会停止测量。<span id="legacyQuit">退出工作台请在启动窗口按 Ctrl+C。</span></p>
 </main>
 <script>
 const $=id=>document.getElementById(id);
+const releasePath='/api/release-meas1';
 let state,pending=false,loaded=false,revision=0,shown;
 const names={serials:'JS320 序列号',reference_ma:'参考电流 mA',resistance_max_ohm:'电阻上限 Ω',rf_ports:'槽位 / 射频口',attenuation_db:'路径衰减 dB',limits:'射频限值',channels:'通道顺序',port:'端口',host:'仪器地址',cells_per_slot:'每槽码数',voltage:'电压范围 V',resistance_lt:'内阻小于 Ω',ports:'槽位 / RF 口',power:'功率范围 dBm',correction_db:'补偿 dB',channel:'频道',field:'功率字段',idn:'仪器身份',cmp_ip:'CMP180 地址',switch_ip:'切换板地址'};
 const boxes=[],fields=[];
-names.board='板型与固件';names.cmp_port='CMP180 端口';
+names.rx='接收参数';names.board='板型与固件';names.cmp_port='CMP180 端口';
+names.trigger_s='单频道触发等待（秒）';names.manual_trigger_retries='手动联测码 6 重试次数';
+names.identify_routing='读码选路';
+function routeSummary(options){
+ const active=[options.release&&'跨组释放',options.split&&'RF2 专用 MEAS2',options.rx_only&&'纯接收'].filter(Boolean);
+ return active.length?active.join(' · '):'原版选路'
+}
 function add(parent,tag,txt){
  const el=document.createElement(tag);el.textContent=txt;parent.append(el);return el
 }
 function initialize(s){
+ $('deskLinks').hidden=$('diagnose').hidden=!s.mode;
+ $('m1Line').hidden=s.mode!=='combined';
+ $('m2Line').hidden=!s.mode||s.machine!==2;
+ $('js320Test').hidden=!s.mode||s.machine!==1;
  $('title').textContent=s.machine+' 号机 · '+s.title;
  $('add').hidden=s.machine!==2;
  const wiring=s.recipe.board==='8TO1 0.1.0'?'八选一板 · P6 接一台 JS320。按 1 至 8 逐槽测量，跳过空槽。':'2EN 独立输出。单台 JS320 勾选已接的一组，飞线后请勿运行。';
  $('note').textContent=s.machine===1?(s.source==='rf'?'仅测射频，整片保留待核。每批会复位 CMP180。':wiring) :
- s.machine===2?'先做电检，移位后按原批号、原槽位补码。空槽不用勾选。':'勾选有料位置，按槽扫码后测量。缺少成品码的槽位会保留待核。';
+ s.machine===2?'电脑触发 · 请开启仪表广播，保持多路页。空槽不用勾选。按原批号、原槽位补码。试测待核。':'勾选有料位置，按槽扫码后测量。缺少成品码的槽位会保留待核。';
+ $('background').hidden=s.mode!=='identify';
+ $('releaseMeas1').hidden=s.machine!==1||s.mode!=='identify';
+ if(s.mode==='identify')$('note').textContent=routeSummary(s.recipe.identify_routing)+' · 每频道 '+s.recipe.trigger_s+' 秒 · 门限 '+s.recipe.rx.threshold+' · ENPower '+s.recipe.rx.enpower+' dBm。仅验读码，不补偿。每批复位 CMP180。先移走所有标签做空槽扫描，随后放入样品点「启动本批」。';
+ if(s.mode){$('cycle').value=s.nextCycle;$('legacyQuit').hidden=true}
+ if(s.source==='combined')$('note').textContent+=' 每批会复位 CMP180。'+(s.mode?' 本页用于手动试测。八路共享限值、PLC 和 RF2.4 请进入「一号机产线工作台」。':'');
  for(let [k,v] of Object.entries(s.recipe)){
-   add($('settings'),'dt',names[k]||k);add($('settings'),'dd',v===null?'未设置':JSON.stringify(v))
+   const text=k==='identify_routing'?routeSummary(v):v===null?'未设置':JSON.stringify(v);
+   add($('settings'),'dt',names[k]||k);add($('settings'),'dd',text)
  }
  for(let n=1;n<=8;n++){
    const card=add($('slots'),'article',''),label=add(card,'label',''),box=add(label,'input','');
    box.type='checkbox';box.value=n;box.id='slot'+n;boxes.push(box);label.append('槽位 '+n);
    const mapping=s.recipe.rf_ports?.[n]||s.recipe.channels?.[n-1]||s.recipe.ports?.[n-1];
+   if(s.available&&!s.available.includes(n)){
+     box.dataset.unavailable='1';card.style.background='#f3f6f7';add(card,'small','未配置');continue
+   }
+   if(s.available?.length===1)box.checked=true;
    if(mapping)add(card,'small',s.machine===2?'通道 '+mapping:s.machine===3?'RF '+mapping:mapping);
    for(let i=1;i<=s.width;i++){
      let f=add(card,'input','');f.type='text';f.maxLength=256;f.autocomplete='off';f.dataset.slot=n;
@@ -79,21 +114,92 @@ function initialize(s){
  loaded=true
 }
 function value(n,u){return typeof n==='number'?Number(n.toFixed(5))+' '+u:'—'}
+function showIdentity(card,p){
+ const channels=p.rf_channels;
+ if(!channels?.length){
+   add(card,'span','无可核对的频道记录，请查看本批报告');return
+ }
+ const ids=channels.map(c=>c.tag_id).filter(Boolean);
+ const macs=[...new Set(channels.map(c=>c.mac_address).filter(Boolean))];
+ const conflict=new Set(ids).size>1||channels.some(c=>c.conflict);
+ const status=p.rf_duplicate?'广播重复':conflict?'ID 冲突，请核查串读':ids.length===3?'三频道同号':
+   ids.length===2?'两频道同号，缺 1 个频道':ids.length===1?'仅 1 个频道读到 ID，未确认':
+   channels.some(c=>c.temperature_ids)?'无可靠 ID':'未读到 ID';
+ const path=p.instance?p.port+' · MEAS'+p.instance:p.port;
+ add(card,'span',path+' · '+status).className=conflict||p.rf_duplicate?'radioAlert':'';
+ if(p.readback)add(card,'small','回读 '+p.readback.port+' · 门限 '+p.readback.threshold+' · ENPower '+p.readback.enpower+' dBm');
+ if(p.background_hits?.length)add(card,'strong','命中背景 '+p.background_hits.join('、')).className='radioAlert';
+ if(ids.length&&!conflict)add(card,'strong',(ids.length===1?'单频道 ID ':'ID ')+ids[0]);
+ add(card,'small',macs.length>1?'MAC 不一致，请展开核对':'MAC '+(macs[0]||'—'));
+ const detail=add(card,'details','');detail.className='radioInfo';
+ add(detail,'summary','各频道 ID、MAC 和未补偿标称功率');
+ for(const c of channels){
+   const row=add(detail,'div','');
+   add(row,'b',c.channel+' · '+(c.tag_id?'ID '+c.tag_id:c.message));
+   if(c.conflict)add(row,'small','重测记录有不同 ID').className='radioAlert';
+   add(row,'small','MAC '+(c.mac_address||'—'));
+   add(row,'small','标称 '+value(c.nominal_power_dbm,'dBm')+(c.reliability!=null?' · 可靠性码 '+c.reliability:''));
+ }
+}
+function showChannels(card,channels){
+ const list=add(card,'div','');list.className='rfRows';
+ list.setAttribute('aria-label','频道、可靠性码和标称功率');
+ for(const c of channels){
+   const row=add(list,'div','');
+   add(row,'b',c.channel);
+   const label=add(row,'span',c.message);
+   if(!c.tag_id&&c.reliability!=null)label.className='radioAlert';
+   if(Number.isFinite(c.nominal_power_dbm))add(label,'small',c.nominal_power_dbm.toFixed(2)+' dBm');
+ }
+}
 function result(s){
  let r=s.run;
  $('batch').textContent=s.cycle?'批次 '+s.cycle:'本次结果';
  $('elapsed').textContent=r?value(r.elapsed_ms,'ms')+' · '+r.error_count+' 项异常':'';
  const root=$('details');root.replaceChildren();
  if(!r){add(root,'p',s.busy?'正在等待本批数据…':'暂无结果。这里不会发送 PLC、喷码或贴标指令。');return}
+ if(s.machine===2&&r.hp_status)add(root,'p',r.hp_status).id='timing';
+ if(s.usb_state&&typeof r.usb_reused==='boolean'){
+   const timings=[r.usb_reused?'复用连接':'首次连接','板卡准备 '+value(r.board_setup_ms,'ms'),'USB 准备 '+value(r.usb_setup_ms,'ms'),'扫描及保存 '+value(r.scan_ms,'ms')];
+   if(!r.error_count&&r.slots.length===8&&r.slots.every(p=>p.count===200000)&&typeof r.elapsed_ms==='number'){
+     timings.push(r.elapsed_ms<=2500?'八路耗时 ≤ 2.5 秒':'八路超时 '+(r.elapsed_ms-2500).toFixed(1)+' ms')
+   }
+   add(root,'p',timings.join('　·　')).id='timing'
+ }
+ if(r.rf_warning)add(root,'p',r.rf_warning).className='radioAlert';
+ if(r.background_scan){
+   $('batch').textContent='空槽扫描 · 批次 '+r.cycle;
+   const seen=[...new Set(r.slots.flatMap(p=>p.air_ids||[]))];
+   const note=r.error_count?'扫描未完成，未更新背景。':seen.length?'空槽发现 '+seen.join('、')+'，请排查串读。':'本次未解出背景 ID，仍须用已知标签验证。';
+   add(root,'p',note+' 仅在当前读码设置下对照，重新设置或退出会清除对照。').className=seen.length||r.error_count?'radioAlert':'';
+ }
+ if(r.background_ref){
+   const b=r.background_ref;
+   add(root,'p','对照空槽批次 '+b.cycle+' · 扫描过槽 '+b.slots.join('、')+' · '+(b.ids.join('、')||'当时未解出 ID'));
+ }
+ if(r.usb_note)add(root,'p',r.usb_note);
  let grid=add(root,'div','');grid.className='result';
  for(let p of r.slots){
    let card=add(grid,'article','');card.className=p.status;
    add(card,'strong','槽 '+p.slot+'　'+({OK:'合格',NG:'不合格',HOLD:'待核',EMPTY:'空槽'}[p.status]));
    if(p.status==='EMPTY')continue;
    if(s.machine===1){
-     if(p.rf_state)add(card,'span',(p.port||'')+' · '+p.rf_state+' · '+(p.tag_id||'未读到 ID'));
-     if(p.power_dbm&&Object.keys(p.power_dbm).length)add(card,'small','37 / 38 / 39 频道 · '+[37,38,39].map(k=>value(p.power_dbm[k],'dBm')).join(' / '));
+     if(p.check_off)add(card,'strong','未确认关断或空闲，请停测核对板卡').className='radioAlert';
+     if(p.usb_note)add(card,'small',p.usb_note);
+     const channels=p.rf_channels||[],warnings=channels.filter(c=>c.temperature_ids);
+     if(s.mode==='identify')showIdentity(card,p);
+     else if(p.rf_interrupted)add(card,'strong',p.port+' · 采集中断，仅显示频道记录').className='radioAlert';
+     else if(p.rf_state)add(card,'span',(p.port||'')+' · '+p.rf_state+' · '+(p.tag_id||(warnings.length?'无可靠 ID':'未读到 ID')));
+     if(channels.length)showChannels(card,channels);
+     else if(s.source!=='voltage'&&s.mode!=='identify'&&p.power_dbm&&Object.keys(p.power_dbm).length)add(card,'small','37 / 38 / 39 频道 · '+[37,38,39].map(k=>value(p.power_dbm[k],'dBm')).join(' / '));
+     if(warnings.length){
+       add(card,'strong','温度告警 99 · 仅供诊断').className='radioAlert';
+       for(const c of warnings)if(!c.power_unavailable)add(card,'small',c.channel+' · 诊断 ID '+(c.temperature_ids.join('、')||'未读到'));
+     }
      if(p.serial)add(card,'span',value(p.min_v,'V')+' 至 '+value(p.max_v,'V')+' · '+value(p.ohms,'Ω'));
+     if(s.source==='voltage'&&typeof p.count==='number'){
+       add(card,'small',p.count.toLocaleString('en-US')+' 点 · 有效发射 '+value(p.pulse_sets,'组')+(p.pulse_sets<3?'，不足 3 组':''))
+     }
    }else if(s.machine===2){
      add(card,'span',value(p.volts,'V')+' · '+value(p.ohms,'Ω')+' · 电检 '+(p.electrical||'—'));
      add(card,'span',p.cells.map(x=>x||'待补码').join(' / '));
@@ -101,49 +207,88 @@ function result(s){
      add(card,'span','RF '+p.port+' · '+value(p.dbm??p.raw_dbm,'dBm'));
      add(card,'span',p.code||'缺少成品码');
    }
-   add(card,'small',p.reason);
+   add(card,'small',p.reason).className=p.rf_duplicate?'radioAlert':'';
  }
 }
 function lock(){
  const disabled=!state||state.busy||pending;
- for(let el of [...boxes,...fields,$('cycle'),$('start'),$('add'),$('all'),$('clear')])el.disabled=disabled;
+ for(let el of [...boxes,...fields,$('background'),$('releaseMeas1'),$('diagnose'),$('js320Test'),$('usbAction'),$('cycle'),$('start'),$('add'),$('all'),$('clear')])el.disabled=disabled||el.dataset.unavailable==='1';
+ const usb=state?.usb_state;
+ $('usbSession').hidden=!usb;
+ if(usb){
+   $('usbAction').textContent=usb==='idle'?'准备 JS320':'释放 JS320';
+   $('usbLabel').dataset.state=usb;
+   $('usbLabel').textContent=usb==='fault'?'释放异常，请退出工作台并检查设备后重启。':usb==='removed'?'设备已断开，请释放后核对接线。':state.busy?'正在采集，结束后可释放。':
+     usb==='ready'?'工作台独占 JS320，下一批复用连接。换设备前请释放，关闭网页不会释放。':'可提前准备，也可直接启动首批。准备过程不选通板卡，不占批号。';
+   if(usb==='removed')$('start').disabled=true
+   if(usb==='fault')for(const id of ['usbAction','start','diagnose','js320Test'])$(id).disabled=true
+ }
  $('stop').disabled=!state?.busy||pending;
 }
 async function sync(path='/state',data){
  const id=++revision;
  if(data){pending=true;$('error').textContent='';lock()}
+ if(path===releasePath)$('meas1Status').textContent='正在释放 MEAS1，请等待仪器确认…';
+ if(path==='/prepare-usb'||path==='/release-usb')$('usbLabel').textContent=path==='/prepare-usb'?'正在等 JS320 连续采样…':'正在释放 JS320…';
  try{
    const response=await fetch(path,data?{method:'POST',headers:{'Content-Type':'application/json','X-Panel':state.token},body:JSON.stringify(data)}:{});
    const next=await response.json();if(id!==revision)return;
    if(!response.ok)throw new Error(next.error||'请求失败');
+   if(path===releasePath){
+     if(next.confirmed!==true||typeof next.state!=='string'||!/^\s*OFF\s*,\s*ADJ\s*,\s*INV\s*$/i.test(next.state))throw new Error('请核对仪器状态和释放记录');
+     $('meas1Status').textContent=(next.message||'MEAS1 已释放。')+' 请用 RF1 复测已知标签，确认 ID 正确。'+(state.run?' 下方仍为上一次测试结果。':'');
+     return
+   }
    if(loaded&&window.panelToken!==next.token){location.reload();return}
    if(!loaded){window.panelToken=next.token;initialize(next)}
+   if((state?.busy||path==='/start')&&!next.busy&&next.nextCycle&&$('cycle').valueAsNumber===next.cycle)$('cycle').value=next.nextCycle;
    state=next;$('state').textContent=state.message;
    const signature=JSON.stringify([state.busy,state.cycle,state.run]);
-   if(shown!==signature){result(state);shown=signature}
+   if(shown!==signature){$('meas1Status').textContent='';result(state);shown=signature}
    if(data&&path!='/stop')fields.forEach(f=>f.value='');
  }catch(e){
    if(id!==revision)return;
-   $('error').textContent=e.message;
-   if(!data){$('state').textContent='连接中断，请核查启动窗口';state=null}
+   if(path===releasePath)$('meas1Status').textContent='';
+   $('error').textContent=(path===releasePath&&!e.message.includes('MEAS1')?'MEAS1 释放未确认。':'')+e.message;
+   if(!data){$('state').textContent='连接中断，请重新打开工作台';state=null}
  }finally{if(data)pending=false;lock()}
 }
-function submit(supplement){
+function submit(supplement,background=false){
  const cycle=$('cycle').valueAsNumber;
  if(!Number.isInteger(cycle)||cycle<1||cycle>2147483647){$('error').textContent='请填写有效批号';return}
  const slots=boxes.filter(b=>b.checked).map(b=>+b.value),codes={};
- if(!slots.length){$('error').textContent='请选择有料槽位';return}
+ if(!slots.length){$('error').textContent=background?'请选择要扫的空槽':'请选择有料槽位';return}
  for(let n of slots){
   const values=fields.filter(f=>+f.dataset.slot===n).map(f=>f.value);
   if(values.some(Boolean))codes[n]=values
  }
- const action=supplement?'仅补录本批电芯码，不重新触发测量':'启动实际测量。已核对接线、配方和仪器独占'+(['rf','combined'].includes(state.source)?'，允许复位 CMP180':'');
- if(confirm(state.machine+' 号机 · 批次 '+cycle+' · 槽 '+slots.join('、')+'\n'+action+'？'))sync(supplement?'/supplement':'/start',{cycle,slots,codes,confirmed:true});
+ const warning=state.machine===2?'。\n仪表已开广播、八路 R+V，确认 ASCII SCPI。允许电脑切换并保持 BUS，触发一次。请勿按面板测量键。试测待核':state.machine===3?'。已确认 ASCII SCPI 和接收路径，允许中止旧测量并重新触发':'';
+ const action=background?'确认测试区已移走所有标签，独占并允许复位 CMP180，执行空槽扫描并替换本次读码的背景对照':supplement?'仅补录本批电芯码，不重新触发测量':'启动实际测量。已核对接线、配方和仪器独占'+(['rf','combined'].includes(state.source)?'，允许复位 CMP180':'')+(state.usb_state?'，批后保留 JS320 连接和电压流':'');
+ if(confirm(state.machine+' 号机 · 批次 '+cycle+' · 槽 '+slots.join('、')+'\n'+action+(supplement?'':warning)+'？'))sync(supplement?'/supplement':'/start',{cycle,slots,codes,...(background?{background_scan:true}:{}),confirmed:true,consent:state.mode,set_bus:!supplement&&state.machine===2});
 }
+$('background').onclick=()=>submit(false,true);
+$('releaseMeas1').onclick=()=>{
+ if($('releaseMeas1').disabled||$('releaseMeas1').hidden)return;
+ if(confirm('请先停止其他软件和仪器上的手动测量。\n释放 CMP180（'+state.recipe.cmp_ip+'）的 MEAS1 会清空仪器上该实例的测量结果。不会复位仪器或删除本机报告，也不能保证恢复读码。\n确认已停止测量并继续释放？'))
+   return sync(releasePath,{confirmed:true,consent:state.mode})
+};
 $('start').onclick=()=>submit(false);$('add').onclick=()=>submit(true);
-$('all').onclick=()=>boxes.forEach(b=>b.checked=true);
-$('clear').onclick=()=>{boxes.forEach(b=>b.checked=false);fields.forEach(f=>f.value='');$('cycle').value='';$('error').textContent=''};
+$('usbAction').onclick=()=>{
+ const prepare=state.usb_state==='idle';
+ if(prepare&&!confirm('已核对 JS320 '+state.recipe.serials.P6+' 的接线和独占状态，允许开启并保持电压流？不会选通板卡。'))return;
+ sync(prepare?'/prepare-usb':'/release-usb',{confirmed:true,consent:state.mode})
+};
+$('all').onclick=()=>boxes.forEach(b=>b.checked=!b.disabled);
+$('clear').onclick=()=>{boxes.forEach(b=>b.checked=false);fields.forEach(f=>f.value='');$('cycle').value=state?.nextCycle||'';$('error').textContent=''};
 $('stop').onclick=()=>sync('/stop',{cycle:state.cycle});
+$('diagnose').onclick=async()=>{
+ let c=await (await fetch('/settings')).json();
+ const slots=boxes.filter(b=>b.checked).map(b=>+b.value),picked={};
+ if(state.machine===1){if(state.source!=='voltage')picked.cmp=slots;if(state.source!=='rf')picked.switch=slots}
+ else picked[state.machine===2?'hp':'cmw']=slots;
+ sessionStorage.setItem('ccl-draft',JSON.stringify({stamp:c.stamp,picked}));
+ location.href='/diagnostics'
+};
 sync();setInterval(()=>{if(!pending)sync()},900);
 </script>
 </html>

@@ -1,0 +1,109 @@
+<style>
+#js320Test{border-color:#429388;color:#00695e;background:#f2fbf8}
+#js320Test:hover{background:#dff5ee}
+#usbDialog{border:0;border-radius:15px;color:#132f41;width:min(740px,94vw);max-height:94vh;padding:22px 24px;box-shadow:0 20px 65px #10253644}
+#usbDialog::backdrop{background:#0c233a70}
+#usbDialog [hidden]{display:none!important}
+#usbDialog h2{font-size:21px}
+#usbDialog p{color:#526b79;font-size:14px;line-height:1.55;margin:7px 0}
+#usbDialog .usbBar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+#usbDialog .usbBar span{font-size:14px;color:#315a69}
+#usbDialog #usbStatus{padding:10px 12px;background:#edf5f8;border-radius:8px;margin:14px 0;overflow-wrap:anywhere}
+#usbStatus[data-state=ok]{color:#006356;background:#e4f6f1!important}
+#usbStatus[data-state=fail]{color:#932a25;background:#fff0ef!important}
+#usbStats{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
+#usbStats div{background:#f4f8fa;border:1px solid #e1eaef;border-radius:8px;padding:10px 14px;color:#456171;font-size:13px}
+#usbStats b{display:block;font:600 20px/1.5 Consolas,monospace;overflow-wrap:anywhere;color:#13364a}
+#usbStats div:first-child b{color:#00695e}
+#usbWave{width:100%;display:block;margin:9px auto}
+#usbDialog .usbActions{display:flex;align-items:center;gap:9px;justify-content:flex-end;flex-wrap:wrap;margin-top:17px}
+#usbZip{margin-right:auto;color:#00695e;font-weight:600;text-decoration:underline;text-underline-offset:4px}
+#usbRun{background:#00695e;color:white;border-color:#00695e}
+#usbRun:hover{background:#00574f}
+@media(max-width:560px){
+ #usbDialog{padding:16px}#usbDialog h2{font-size:19px}
+ #usbStats{gap:4px}#usbStats div{padding:6px;font-size:12px}#usbStats b{font-size:clamp(12px,3.5vw,17px)}
+ #usbZip{width:100%;text-align:center;margin:0 0 7px}
+}
+</style>
+<dialog id="usbDialog" aria-labelledby="usbTitle">
+ <div class="usbBar"><h2 id="usbTitle">JS320 单独测试</h2><span>USB 电压采集　200 ms · 1 MHz</span></div>
+ <p>请只接一台 JS320，确认接线正确、仪器空闲。无需填写 IP 或序列号。</p>
+ <p>仅采集当前 USB 设备，不切换通道、不复位其他仪器，不改工位设置和批号。</p>
+ <div id="usbStatus" role="status"></div>
+ <div id="usbResult" hidden>
+  <div id="usbStats">
+   <div>平均电压 (V)<b id="usbMean"></b></div>
+   <div>最低电压 (V)<b id="usbMin"></b></div>
+   <div>最高电压 (V)<b id="usbMax"></b></div>
+  </div>
+  <img id="usbWave" alt="本次 JS320 电压波形">
+  <p>仅验证电压采集。切换板选路和产品合格判定需另行测试。</p>
+ </div>
+ <div class="usbActions">
+  <a id="usbZip" hidden download>导出诊断 ZIP</a>
+  <button id="usbClose" autofocus>关闭</button>
+  <button id="usbRun">确认并采集</button>
+ </div>
+</dialog>
+<script>
+(()=>{
+ const byId=id=>document.getElementById(id);
+ const dialog=byId('usbDialog'),run=byId('usbRun'),close=byId('usbClose'),status=byId('usbStatus');
+ const result=byId('usbResult'),wave=byId('usbWave'),zip=byId('usbZip');
+ function reset(){
+  result.hidden=zip.hidden=true;
+  wave.removeAttribute('src');zip.removeAttribute('href');
+  for(const id of ['usbMean','usbMin','usbMax'])byId(id).textContent='';
+  status.dataset.state='';
+ }
+ document.addEventListener('click',e=>{
+  if(e.target.id!=='js320Test'||dialog.open)return;
+  e.preventDefault();
+  reset();status.textContent='确认后将自动识别仪器，连续采集 200,000 个电压点。';
+  run.textContent='确认并采集';dialog.showModal()
+ });
+ close.onclick=()=>dialog.close();
+ dialog.oncancel=e=>{if(run.disabled)e.preventDefault()};
+ async function request(path,options){
+  const response=await fetch(path,options),data=await response.json();
+  if(!response.ok)throw new Error(data.error||'请求失败，请检查工作台是否运行');
+  return data
+ }
+ run.onclick=async()=>{
+  if(run.disabled)return;
+  reset();run.disabled=close.disabled=true;
+  run.textContent='采集中…';status.textContent='正在识别 JS320 并采集电压，请保持连接。';
+  try{
+   const {stamp,token}=await request('/settings');
+   const usb={mode:'usb',values:{serials:{}},slots:[],measure:true,consent:'usb'};
+   let job=await request('/diagnose',{method:'POST',headers:{'Content-Type':'application/json','X-Panel':token},
+    body:JSON.stringify({stamp,devices:{usb}})});
+   const key=job.key;
+   while(job.busy){
+    await new Promise(resolve=>setTimeout(resolve,200));
+    job=await request('/diagnosis');
+    if(job.key!==key)throw new Error('另一窗口已开始新诊断，请在 Results 下查看本次记录。')
+   }
+   if(job.ready){zip.href='/download/'+key;zip.hidden=false}
+   const fail=job.steps.find(s=>s.status==='失败')||job.steps.find(s=>s.status!=='成功');
+   if(job.error||fail||!job.ready||job.usb_readings?.length!==1){
+    throw new Error(job.error||fail?.reason||'未取得完整的单台电压记录')
+   }
+   const r=job.usb_readings[0];
+   byId('usbMean').textContent=r.mean_v.toFixed(6);
+   byId('usbMin').textContent=r.min_v.toFixed(6);
+   byId('usbMax').textContent=r.max_v.toFixed(6);
+   wave.src='/usb-wave/'+key;
+   status.dataset.state='ok';
+   status.textContent='采集成功　序列号 '+r.serial+'　·　'+r.count.toLocaleString('en-US')+' 点　·　记录已保存';
+   result.hidden=false
+  }catch(e){
+   status.dataset.state='fail';
+   status.textContent='单测未完成　'+e.message.replace(/^(RuntimeError|ValueError|TimeoutError) · /,'')
+  }finally{
+   run.disabled=close.disabled=false;run.textContent=result.hidden?'重试采集':'再次采集'
+  }
+ };
+})();
+</script>

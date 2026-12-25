@@ -1,0 +1,42 @@
+/* ---- console.html : 离线仿真工作台 ---- */
+.bar b{color:var(--g900);letter-spacing:.02em}
+.bar b span{color:var(--g900);font-size:18px;letter-spacing:.02em;margin-right:8px}
+.status{color:var(--g700)}
+.status strong{background:var(--g50);color:var(--g800);border:1px solid var(--g700);border-radius:6px;font-weight:400}
+.tabs{border-bottom:1px solid var(--g420)}
+button,select,input{color:var(--g900);background:#fff;border:1px solid var(--g600);border-radius:8px}
+button{border-color:var(--k);color:var(--k);font-weight:700}
+button:disabled{opacity:1;border-color:var(--g300);color:var(--g300)}
+button:hover:not(:disabled){border-color:var(--kh);background:var(--k200);color:var(--kh)}
+.tabs button{border:0;border-radius:0;border-bottom:4px solid transparent;background:none;font-weight:400;color:var(--g800)}
+.tabs button:hover:not(:disabled){background:var(--g50);color:var(--g900);border-bottom-color:var(--g420)}
+.tabs button.active{color:var(--k);border-bottom-color:var(--k);font-weight:700}
+h1{letter-spacing:.02em}
+h2{font-size:18px}
+p,small,.minor{color:var(--g700)}
+#go{color:#fff;background:var(--k);border:0;font-weight:700}
+#go:hover{background:var(--kh);color:#fff}
+.panel{background:transparent;border:0;border-top:1px solid var(--g420);border-radius:0;padding:20px 0 4px}
+.OK{color:var(--okd);--tint:var(--okbg);--ink:var(--ok)}
+.NG{color:var(--ngd);--tint:var(--ngbg);--ink:var(--ng)}
+.HOLD{color:var(--warnd);--tint:var(--warnbg);--ink:var(--warn)}
+.NA{color:var(--g700);--tint:var(--g50);--ink:var(--g536)}
+.slot{border:1px solid var(--g420);border-top:4px solid var(--ink);border-radius:8px;background:#fff;font-weight:400}
+.slot:hover:not(:disabled){background:var(--g50);border-color:var(--g420);border-top-color:var(--ink)}
+.slot.NA{background:var(--g50);border:1px dashed var(--g420)}
+.slot.selected{background:var(--tint);outline:2px solid var(--ink);outline-offset:-2px}
+.slot b{color:var(--g900);font-family:var(--mono)}
+.slot strong{color:var(--g900)}
+.pill{border:1px solid currentColor;border-radius:6px;font-weight:400}
+#trace{color:var(--g700)}
+#trace b{color:var(--g900)}
+.sub{border-top:1px solid var(--g420)}
+.fields span{color:var(--g700)}
+.chart{background:var(--g50);border-radius:8px}
+dl div{border-bottom:1px solid var(--g420)}
+dt{color:var(--g700)}
+code{color:var(--g800)}
+details{color:var(--g700)}
+summary{color:var(--kh);text-decoration:underline;text-underline-offset:3px}
+.note{color:var(--warn)}
+#error{color:var(--ng)}

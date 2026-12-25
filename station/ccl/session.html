@@ -1,0 +1,18 @@
+<script>
+(()=>{
+ const bar=document.querySelector('header nav')||document.querySelector('header .bar>div:last-child');
+ const quit=document.createElement('button');quit.textContent='退出';quit.type='button';quit.id='exitDesk';
+ quit.style.cssText='font:inherit;cursor:pointer;padding:2px 8px;border-radius:5px;color:#dcf5f2;border:1px solid #698997;background:transparent;margin-left:12px';
+ bar.append(quit);
+ quit.onclick=async()=>{
+  if(!confirm('退出本机工作台？已保存的配置、测试及诊断记录会保留。'))return;
+  try{
+   const {token}=await (await fetch('/settings')).json();
+   const r=await fetch('/quit',{method:'POST',headers:{'Content-Type':'application/json','X-Panel':token},body:JSON.stringify({confirmed:true})});
+   const v=await r.json();
+   if(!v.ok)throw new Error(v.error||'暂时无法退出');
+   document.open();document.write('<!doctype html><meta charset="utf-8"><title>CCL · 已退出</title><div style="text-align:center;margin:15vh auto;font:18px Microsoft YaHei;color:#163449"><b>工作台已退出</b><p>可以关闭此页面。再次使用时双击「启动测试.cmd」。</p></div>');document.close();
+  }catch(e){alert(e.message)}
+ };
+})();
+</script>

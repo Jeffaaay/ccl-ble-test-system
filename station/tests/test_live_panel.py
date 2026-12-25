@@ -19,6 +19,9 @@ from ccl.web import FieldConsole
 SCAN = b"".join(f"{10 if ch == 3 else 4:+.5E},+3.00000E+00,{ch:02d}\r\n".encode()
                 for ch in reversed(range(1, 9)))
 START = {"cycle": 11, "slots": [8, 3, 1], "confirmed": True}
+HP_START = START | {"set_bus": True}
+HP_COMMANDS = [b"*IDN?\n", b"FUNC?\n", b"TRIG:SOUR?\n", b"TRIG:SOUR BUS\n", b"TRIG:SOUR?\n", b"TRG\n"]
+HP_READY = [TimeoutError, b"Hopetech,3561,V4.2.1\n", b"RV\n", b"MAN\n", b"BUS\n", TimeoutError]
 
 
 class QuietLiveHandler(LiveHandler):
@@ -33,7 +36,7 @@ class PanelTests(unittest.TestCase):
         self.enterContext(redirect_stderr(StringIO()))
         self.hp = self.enterContext(patch("ccl.m23_live.socket")).create_connection
         self.sock = self.hp.return_value.__enter__.return_value
-        self.sock.recv.side_effect = [TimeoutError, SCAN[:19], SCAN[19:], b""]
+        self.sock.recv.side_effect = [*HP_READY, SCAN[:19], SCAN[19:], b""]
         self.m1 = self.enterContext(patch("ccl.m1_live.execute"))
         self.cmw = self.enterContext(patch("ccl.cmw_live.measure"))
         self.cmw.side_effect = lambda profile, req, folder, timeout: {
@@ -88,6 +91,10 @@ class PanelTests(unittest.TestCase):
         self.assertFalse(state["busy"])
         return state["run"]
 
+    def assert_one_scan(self):
+        self.hp.assert_called_once()
+        self.assertEqual([c.args[0] for c in self.sock.sendall.call_args_list], HP_COMMANDS)
+
     def test_control_requires_local_host_origin_content_type_and_current_panel_token(self):
         self.serve()
         self.request("/state", status=403, headers={"Host": "other.invalid"})
@@ -108,39 +115,98 @@ class PanelTests(unittest.TestCase):
                        dict(codes={"2": ["a", "b"]}), dict(codes={"1": ["a"]}),
                        dict(codes={"1": ["x"*257, "b"]}), dict(codes={"1": [" a", "b"]})):
             with self.subTest(change=change), self.assertRaises(ValueError):
-                self.panel.start(START | change)
+                self.panel.start(HP_START | change)
         self.assertFalse(self.panel.results.exists())
         self.hp.assert_not_called()
-        self.panel.start(START)
+        self.panel.start(HP_START)
         self.assertEqual(self.done()["cycle"], START["cycle"])
+        self.assert_one_scan()
+
+    def test_hp_missing_bus_permission_does_not_reserve_or_connect(self):
+        self.serve()
+        for change in ({}, {"set_bus": False}, {"set_bus": 1}, {"set_bus": "true"}):
+            with self.subTest(change=change):
+                self.request("/start", START | change, 400)
+        self.assertFalse(self.panel.results.exists())
+        self.hp.assert_not_called()
+
+    def test_hp_failed_bus_readback_and_early_frame_do_not_trigger(self):
+        for cycle, replies in enumerate(([*HP_READY[:4], b"MAN\n"], [*HP_READY[:-1], SCAN]), 11):
+            with self.subTest(cycle=cycle):
+                self.sock.reset_mock()
+                self.sock.recv.side_effect = replies
+                self.panel.start(HP_START | {"cycle": cycle})
+                run = self.done()
+                self.assertTrue(run["error_count"])
+                self.assertEqual([c.args[0] for c in self.sock.sendall.call_args_list], HP_COMMANDS[:-1])
+                self.assertTrue(all(row["ohms"] is None for row in run["slots"]))
+
+    def test_hp_disconnect_after_trigger_does_not_fetch_last_result(self):
+        self.sock.recv.side_effect = [*HP_READY, b""]
+        self.panel.start(HP_START)
+        run = self.done()
+        self.assert_one_scan()
+        self.assertTrue(run["error_count"])
+        self.assertTrue(all(row["ohms"] is None for row in run["slots"]))
+        self.assertEqual({row["status"] for row in run["slots"]}, {"HOLD", "EMPTY"})
+        self.assertIn("TRG", run["slots"][0]["reason"])
+        self.assertIn("已发送 1 次 TRG", run["hp_status"])
+        self.assertIn("收到 0 行", run["hp_status"])
+
+    def test_hp_repeat_across_restart_retains_raw_but_does_not_display_stale_readings(self):
+        self.panel.start(HP_START)
+        self.assertEqual(self.done()["slots"][0]["volts"], 3)
+        self.panel = Panel(self.base, 2)
+        repeated = b"\n".join(reversed(SCAN.splitlines())) + b"\n"
+        self.sock.recv.side_effect = [*HP_READY, repeated, b""]
+        self.panel.start(HP_START | {"cycle": 12})
+        run = self.done()
+        self.assertEqual(run["cycle"], 12)
+        self.assertTrue(run["error_count"])
+        self.assertIn("重复", run["slots"][0]["reason"])
+        self.assertIn("收到 8 行", run["hp_status"])
+        self.assertIn("与上次重复", run["hp_status"])
+        self.assertTrue(all(row["volts"] is None and row["ohms"] is None for row in run["slots"]))
+        self.assertEqual({row["status"] for row in run["slots"]}, {"HOLD", "EMPTY"})
+        raw, = self.panel.root.glob("M2-12-*/hp.raw")
+        self.assertEqual(raw.read_bytes(), repeated)
+        self.assertEqual([c.args[0] for c in self.sock.sendall.call_args_list], HP_COMMANDS * 2)
 
     def test_partial_codes_supplement_after_restart_and_local_history(self):
-        self.panel.start(START | {"codes": {"1": ["A", ""], "8": ["Y", "Z"]}})
+        self.panel.start(HP_START | {"codes": {"1": ["A", ""], "8": ["Y", "Z"]}})
         first = self.done()
         self.assertEqual([r["status"] for r in first["slots"] if r["status"] != "EMPTY"],
-                         ["HOLD", "HOLD", "OK"])
-        self.assertEqual(first["slots"][2]["electrical"], "NG")
+                         ["HOLD", "HOLD", "HOLD"])
+        self.assertEqual(first["slots"][2]["electrical"], "HOLD")
+        self.assertEqual(first["slots"][2]["ohms"], 10)
         self.panel = Panel(self.base, 2)
         self.serve()
-        self.request("/start", START, 400)
+        self.request("/start", HP_START, 400)
         self.request("/supplement", {"cycle": 12, "codes": {"3": ["C", "D"]}}, 400)
         self.request("/supplement", {"cycle": 11, "codes": {"2": ["C", "D"]}}, 400)
         self.request("/supplement", {"cycle": 11, "codes": {"1": ["", "Z"]}}, 400)
         self.request("/supplement", {"cycle": 11, "codes": {"1": ["", "B"]}})
         current = self.request("/supplement", {"cycle": 11, "codes": {"3": ["C", "D"]}})["run"]
         self.assertEqual(current["slots"][0]["cells"], ["A", "B"])
-        self.assertEqual(current["slots"][0]["status"], "OK")
-        self.assertEqual(current["slots"][2]["status"], "NG")
+        self.assertEqual(current["slots"][2]["cells"], ["C", "D"])
+        self.assertEqual(current["slots"][0]["status"], "HOLD")
+        self.assertEqual(current["slots"][2]["status"], "HOLD")
+        self.assertEqual(current["slots"][2]["electrical"], "HOLD")
+        self.assertEqual(current["slots"][2]["ohms"], 10)
         self.assertTrue(current["supplemented"])
         self.assertEqual(self.request("/records?machine=2&cycle=11")["runs"], [current])
-        self.sock.sendall.assert_called_once_with(b"TRG\n")
+        self.assert_one_scan()
 
     def test_in_flight_cancel_and_duplicate_starts_do_not_retrigger(self):
         entered, release = threading.Event(), threading.Event()
+        preflight = iter(HP_READY)
 
         def blocked(_):
-            if not self.sock.sendall.called:
-                raise TimeoutError
+            if not self.sock.sendall.called or self.sock.sendall.call_args.args[0] != b"TRG\n":
+                data = next(preflight)
+                if data is TimeoutError:
+                    raise TimeoutError
+                return data
             entered.set()
             if not release.wait(5):
                 raise AssertionError("measurement not released")
@@ -149,11 +215,11 @@ class PanelTests(unittest.TestCase):
         self.sock.recv.side_effect = blocked
         self.serve()
         try:
-            self.request("/start", START)
+            self.request("/start", HP_START)
             self.assertTrue(entered.wait(3))
             self.assertTrue(self.request("/state")["busy"])
-            self.request("/start", START, 400)
-            self.request("/start", START | {"cycle": 12}, 400)
+            self.request("/start", HP_START, 400)
+            self.request("/start", HP_START | {"cycle": 12}, 400)
             self.request("/supplement", {"cycle": 11, "codes": {"1": ["A", "B"]}}, 400)
             self.request("/stop", {"cycle": 12}, 400)
             self.assertFalse(self.panel.stop.is_set())
@@ -164,42 +230,46 @@ class PanelTests(unittest.TestCase):
         self.assertTrue(run["error_count"])
         self.assertEqual({r["status"] for r in run["slots"]}, {"HOLD", "EMPTY"})
         self.request("/stop", {"cycle": 11}, 400)
-        self.request("/start", START, 400)
-        self.sock.sendall.assert_called_once_with(b"TRG\n")
+        self.request("/start", HP_START, 400)
+        self.assert_one_scan()
 
     def test_hp_duplicate_in_second_position_and_missing_code_hold(self):
-        self.panel.start(START | {"codes": {"1": ["A", "B"], "3": ["C", "B"]}})
+        self.panel.start(HP_START | {"codes": {"1": ["A", "B"], "3": ["C", "B"]}})
         run = self.done()
         self.assertEqual([r["status"] for r in run["slots"] if r["status"] != "EMPTY"],
                          ["HOLD", "HOLD", "HOLD"])
         self.assertEqual([r["electrical"] for r in run["slots"] if r["status"] != "EMPTY"],
-                         ["OK", "NG", "OK"])
+                         ["HOLD", "HOLD", "HOLD"])
+        self.assertEqual([r["ohms"] for r in run["slots"] if r["status"] != "EMPTY"],
+                         [4, 10, 4])
+        for index in (0, 2):
+            self.assertIn("编号重复", run["slots"][index]["reason"])
 
     def test_failed_worker_never_displays_a_previous_batch(self):
-        self.panel.start(START)
+        self.panel.start(HP_START)
         self.assertIsNotNone(self.done())
         with patch.object(m23_live, "main", side_effect=OSError("offline")):
-            self.panel.start(START | {"cycle": 12})
+            self.panel.start(HP_START | {"cycle": 12})
             self.assertIsNone(self.done())
         self.assertEqual(self.panel.state()["cycle"], 12)
         with self.assertRaises(ValueError):
-            self.panel.start(START | {"cycle": 12})
+            self.panel.start(HP_START | {"cycle": 12})
 
     def test_thread_start_failure_releases_busy_but_preserves_reservation(self):
         with patch.object(threading.Thread, "start", side_effect=RuntimeError("no worker")):
             with self.assertRaisesRegex(ValueError, "无法启动"):
-                self.panel.start(START)
+                self.panel.start(HP_START)
         state = self.panel.state()
         self.assertFalse(state["busy"])
         self.assertIsNone(state["run"])
         self.assertIsNone(self.panel.worker)
         self.assertIn("无法启动", state["message"])
         with self.assertRaisesRegex(ValueError, "批号已使用"):
-            self.panel.start(START)
+            self.panel.start(HP_START)
         self.hp.assert_not_called()
-        self.panel.start(START | {"cycle": 12})
+        self.panel.start(HP_START | {"cycle": 12})
         self.assertEqual(self.done()["cycle"], 12)
-        self.sock.sendall.assert_called_once_with(b"TRG\n")
+        self.assert_one_scan()
 
     def test_cmw_uses_original_slots_and_requires_unique_codes(self):
         self.cmw_config()

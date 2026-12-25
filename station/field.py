@@ -10,13 +10,13 @@ import webbrowser
 
 import numpy as np
 from ccl import m1_live, cmp180_live, m23_live
+from ccl import FIELD_VERSION as VERSION
 from ccl.cmp180_analysis import parse_power, parse_payload, parse_modulation, judge, DEFAULT_LIMITS, decide
 from ccl.meters import parse_scan, judge_power
 from tools.js320 import js320_test
 
-VERSION = "0.2.3"
-BANNER = f"CCL 三机现场联调 {VERSION}    只采集和记录，不发送 PLC 指令"
-HELP = """CCL-Field.exe [--self-test | js | m1 | cmp | hp | cmw | ui | history | panel | followup] [参数]
+BANNER = f"CCL 三机现场联调 {VERSION}    工程菜单仅试测，一、二号机产线工作台请用启动测试.cmd"
+HELP = """CCL-Field.exe [--self-test | js | m1 | cmp | hp | cmw | desk | ui | history | panel | followup] [参数]
 不带参数启动中文菜单。子命令后面加 --help 查看用法。
 js 直连 JS320    m1 切换板及一号机联测    cmp 独立 CMP180
 hp 二号机电池仪    cmw 三号机 SCPI、手动、回放或现场适配器
@@ -24,6 +24,10 @@ ui 三机模拟    history 查看现场结果    panel 单机现场工作台    
 
 
 def offline():
+    from ccl.m2_line import DEFAULT, validate
+    validate(dict(DEFAULT, plc_ip="127.0.0.1", scan_ip="127.0.0.1"))
+    from ccl.m1_line import validate_config, DEFAULT as m1_default
+    validate_config(dict(m1_default, plc_ip="127.0.0.1", verify_ip="127.0.0.1"), required=False)
     print("模拟自检，不连接仪器")
     w, = js320_test.self_test()
     v = np.full(200000, 3.1, np.float32)
@@ -97,7 +101,7 @@ def browser(command, argv):
             if options.mode != "voltage":
                 print("每批会初始化并复位专用 CMP180。")
         elif options.machine == 2:
-            print("须确认 ASCII SCPI、多路 R+V、总线触发、关闭广播。")
+            print("请确认 ASCII SCPI、八路 R+V、开启广播。启动测量会切换并保持 BUS，触发一次，试测待核。")
         else:
             print("须确认 CMW100 SCPI 服务和已标定的端口。将重新配置并触发测量。")
         confirm("核对完成，允许本机网页控制上述仪器", "START")
@@ -225,8 +229,9 @@ def menu():
         port = str(int(ask("已验证支持 ASCII SCPI 的 TCP 端口")))
         cycle = str(int(ask("本次批号，正整数")))
         channels = ask("按槽位顺序输入八个通道号", "1,2,3,4,5,6,7,8")
-        confirm(f"{host} 已设多路 R+V、总线触发、关闭广播且空闲，确认 ASCII SCPI 协议", "SCPI")
-        return dispatch(["hp","--host",host,"--port",port,"--cycle",cycle,"--confirm-scpi","--channels",channels])
+        confirm(f"{host} 已确认 ASCII SCPI、八路 R+V、开广播、空闲独占，允许切换并保持 BUS 并触发一次", "SCPI")
+        return dispatch(["hp","--host",host,"--port",port,"--cycle",cycle,"--confirm-scpi",
+                         "--channels",channels,"--set-bus"])
     if pick == "7":
         print("本项只记录，未设配方时显示 HOLD。单口默认槽号等于端口号，改线时请用命令行 --slot。")
         cycle = str(int(ask("本次批号，正整数")))
@@ -249,6 +254,9 @@ def dispatch(argv):
     if argv == ["--self-test"]:
         return offline()
     name, args = argv[0], argv[1:]
+    if name == "desk":
+        from ccl.desk import launch
+        return launch(args, VERSION)
     if name in ("ui", "history", "panel"):
         return browser(name, args)
     if name == "followup":

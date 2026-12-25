@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>设备设置 · CCL 现场工作台</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#112f42;--soft:#50697c;--line:#d1dfe5;--green:#00695e;--red:#a43126}
+body{margin:0;background:#f1f5f7;color:var(--ink);font:15px/1.5 "Segoe UI","Microsoft YaHei",sans-serif}
+header{color:white;background:#112b3f}
+main,.bar,.rail{max-width:1090px;margin:auto;padding-inline:24px}
+main{padding-bottom:120px}
+.bar,.row,.rail,nav,.modes,.choice{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.bar,.row,.rail{justify-content:space-between}
+.bar{min-height:59px}.brand{font-size:16px;font-weight:600}.brand b{font-size:20px;letter-spacing:2px;color:#71dfc5;margin-right:15px}
+#version{margin-left:12px;color:#bed2dc;font:14px Consolas,monospace}
+a{color:#a2ecdf;text-decoration:none}a:hover{text-decoration:underline}
+h1,h2,p{margin:0}h1{font-size:26px;margin:21px 0 14px}h2{font-size:17px}
+button,input,select{font:inherit;color:inherit;background:white;border-radius:7px;border:1px solid #afc3cd;padding:9px 12px}
+input,select{width:100%;min-width:0;margin-top:5px;height:42px}
+input[type=checkbox]{width:19px;height:19px;accent-color:var(--green);margin:0}
+button{cursor:pointer;font-weight:600}button:hover{border-color:var(--green);background:#f1fbfa}
+button:disabled{opacity:.56;cursor:default}button:focus-visible,input:focus,select:focus{outline:3px solid #6ccabd;outline-offset:1px}
+nav{display:grid;grid-template-columns:repeat(3,1fr)}
+nav button{display:flex;gap:12px;align-items:center;text-align:left;padding:14px;border-color:var(--line);border-radius:12px}
+nav strong{font-size:17px}nav small{display:block;font-size:13px;font-weight:400;color:var(--soft)}
+nav b{font-size:19px;color:#35536b;background:#e8eff4;display:grid;place-content:center;border-radius:10px;width:42px;height:42px}
+nav .active{border-color:var(--green);box-shadow:inset 0 0 0 1px var(--green);background:#effaf7}
+nav .active b,.modes .active,#save{background:var(--green);color:white;border-color:var(--green)}
+section{background:white;margin-top:16px;border:1px solid var(--line);border-radius:12px;padding:20px}
+.modes{gap:6px;margin-bottom:12px}.modes button{font-size:14px;padding:7px 14px}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px 18px;margin-top:13px}
+label{font-weight:500;font-size:14px;min-width:0}.wide{grid-column:span 2}.full{grid-column:1/-1}
+.notice,p,small{color:var(--soft);font-size:14px}
+.notice{background:#edf5f8;border-radius:8px;padding:10px 12px}
+.warning{background:#fff4d9;color:#804506}
+.mapping{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:12px}
+.mapping>div{padding:10px 12px;background:#f7f9fb;border:1px solid #e3eaef;border-radius:9px}
+.mapping label{display:block}.mapping input,.mapping select{height:37px;padding:6px 8px}
+.mapping label+label{margin-top:7px}
+details{border-top:1px solid var(--line);padding-top:12px;margin-top:16px}
+summary{color:#255871;font-weight:600;cursor:pointer}
+#upgrade{font-size:14px}#upgrade p{margin-top:6px;overflow-wrap:anywhere}
+#bottom{position:fixed;z-index:2;bottom:0;left:0;width:100%;background:white;border-top:1px solid var(--line);box-shadow:0 -6px 30px #18384209}
+.rail{min-height:78px;padding-block:12px}.rail>div:first-child{flex:1;min-width:230px}
+#error,#notice{color:var(--red);font-weight:600;overflow-wrap:anywhere}
+#save{padding-inline:24px}#save:hover{background:#00544a}
+#back{margin-left:12px}
+#diagnose{color:var(--green);border-color:var(--green)}
+[hidden]{display:none!important}
+@media(max-width:810px){.grid,.mapping{grid-template-columns:repeat(2,minmax(0,1fr))}nav b{display:none}nav button{padding:10px}.bar{padding-block:12px}main{padding-bottom:158px}}
+@media(max-width:560px){.bar,.rail,main{padding-inline:12px}nav{gap:5px}nav small{font-size:11px}nav strong{font-size:15px}section{padding:13px}.grid{gap:10px}.modes{display:grid;grid-template-columns:1fr 1fr}.modes button{padding:7px 2px}#save{padding-inline:12px}.rail .row{width:100%}.bar{font-size:13px}.brand{font-size:14px}#version{display:none}#bottom{position:static}main{padding-bottom:14px}}
+</style>
+<header><div class="bar"><div class="brand"><b>CCL</b>现场工作台<span id="version"></span></div><div><a href="/diagnostics">全设备诊断</a>　　 <a href="/" target="_blank">本机记录 ↗</a><a id="back" href="/field" hidden>返回测试</a></div></div></header>
+<main>
+<h1>设备设置</h1>
+<p id="notice" role="alert"></p>
+<nav id="machines" aria-label="选择工位"></nav>
+<div id="form"></div>
+<details id="upgrade">
+ <summary>更新保留设置</summary>
+ <p>先退出测试程序，备份整个 CCL-Field 文件夹。将新版 CCL-Field.zip 解压到原 CCL-Field 的上一级目录，合并同名文件夹并覆盖同名程序文件。请勿先删除旧目录。</p>
+ <p>保留 Station 根目录下的设备与工位配置（settings.json 和各个 *.local.json）、Results 和 data 目录。defaults 是模板，勿用模板覆盖现场配置。</p>
+</details>
+</main>
+<div id="bottom"><div class="rail"><div><p id="error" role="alert"></p><p id="info">设置仅保存在本机。保存不会连接或复位仪器。</p></div><div class="row">
+<button id="diagnose" disabled>一键诊断</button><button id="save" disabled>保存并进入测试 →</button>
+</div></div></div>
+<script>
+const $=id=>document.getElementById(id), ids=[1,2,3,4,5,6,7,8];
+let cfg,mode,station,writing=false;
+const machines=[['一号机','蓝牙与电压'],['二号机','电池电检'],['三号机','成品射频']];
+const types={identify:'仅验读码',rf:'蓝牙射频',voltage:'电压采集',combined:'蓝牙与电压联测'};
+const bounds={nominal_power_dbm:'标称功率 dBm',peak_power_dbm:'峰值功率 dBm',freq_accuracy_khz:'频率准确度 kHz',freq_drift_khz:'漂移 kHz',freq_offset_khz:'频偏 kHz'};
+const el=(p,t,txt='',name='')=>{let a=document.createElement(t);a.textContent=txt;a.className=name;p.append(a);return a};
+const grid=p=>el(p,'div','','grid');
+function section(title,sub){
+ let node=el($('form'),'section');el(node,'h2',title);if(sub)el(node,'p',sub);return node
+}
+function extra(p,title){
+ let d=el(p,'details');el(d,'summary',title);return grid(d)
+}
+function field(parent,object,key,title,kind='text',opts={}){
+ let label=el(parent,'label',title,opts.cls||''),select=Array.isArray(kind);
+ let input=el(label,select?'select':'input');
+ input.id=opts.id||String(key);
+ if(select){
+  for(const pair of kind){
+   let [v,t]=Array.isArray(pair)?pair:[pair,pair];input.add(new Option(t,v))
+  }
+ }else{input.type=kind;if(kind==='number')input.step='any';input.placeholder=opts.hint||''}
+ input.autocomplete='off';
+ input.value=object[key]??'';
+ input.oninput=input.onchange=()=>{
+  object[key]=(kind==='number'||opts.number)?(input.value===''?null:Number(input.value)):input.value.trim();
+  if(opts.change)opts.change();
+  $('error').textContent=''
+ };
+ return input
+}
+function address(g,o,prefix=''){
+ field(g,o,prefix+(prefix?'ip':'host'),'仪器 IP 地址','text',{hint:'请输入 IPv4 地址',cls:'wide'});
+ field(g,o,prefix+'port','SCPI TCP 端口','number',{hint:'请核实端口'})
+}
+function pair(g,o,k,title){
+ if(o[k]==null)o[k]=[null,null];
+ field(g,o[k],0,title+' · 下限','number',{id:k+'0',cls:'wide'});
+ field(g,o[k],1,title+' · 上限','number',{id:k+'1',cls:'wide'})
+}
+function table(p){return el(p,'div','','mapping')}
+const opt=[['','请选择']];
+function first(){
+ const o=cfg.m1, top=section('一号机 · 测试方式'), switches=el(top,'div','','modes');
+ top.querySelector('h2').style.marginBottom='12px';
+ for(let [m,t] of Object.entries(types)){
+  let btn=el(switches,'button',t,m===mode?'active':'');btn.onclick=()=>{mode=m;render()}
+ }
+ el(switches,'button','JS320 单独测试').id='js320Test';
+ const id=mode==='identify';
+ if(mode==='combined')el(top,'div','保存后可进入「一号机产线工作台」设置八片共用的电压与功率上下限。RF2.4 留给独立复核。','notice');
+ if(mode!=='voltage'){
+  el(top,'div',id?'只核对标签 ID 和三个广播频道。仪器暂不补偿，结果不作功率验收。':'请按实物选择射频口，并填写该路径已确认的外部衰减。','notice');
+  const g=grid(top);address(g,o,'cmp_');
+  field(g,id?cfg:o,id?'identify_trigger_s':'trigger_s',id?'读码每频道等待 (秒，最大 1)':'单频道触发时间 (秒)','number',{id:'trigger_s'});
+  if(mode==='combined'){
+   field(g,o,'manual_trigger_retries','手动联测码 6 重试次数',[0,1,2],{number:true});
+   el(top,'p','仅手动联测按剩余时间重试同一频道。时间不足时缩短或跳过重试，PLC 自动首测不受影响。')
+  }
+  const rx=id?cfg.identify_rx:o.rx;
+  const rg=grid(top);
+  field(rg,rx,'threshold','触发门限 THReshold（-40 至 0）','number');
+  field(rg,rx,'enpower','预期标称功率 ENPower（-30 至 0 dBm）','number');
+  const defaultThreshold=id?-32:-20;
+  const reset=el(rg,'button','恢复门限 '+defaultThreshold+'、ENPower 0');
+  reset.onclick=()=>{rx.threshold=defaultThreshold;rx.enpower=0;render()};
+  el(top,'p',id?'本页射频门限和功率仅限读码。保存后可先做空槽扫描。首测槽 1 约定 RF1.1，RF2.4 用于喷后复核。':'射频测试与联测共用这两项接收设置。读码和 RF2.4 复核独立。修改前请核实现场参数。');
+  el(top,'p','门限按仪器指令值填写，不能直接当作接收功率。ENPower 用于设置接收电平，不改变产品判限。');
+  if(id)el(top,'p','读码固定为纯接收，并用波形校验广播内容。');
+  const group=section('CMP180 · 射频接线','仅填写已接线的槽位，其他槽位保留空白。'),t=table(group);
+  if(mode==='combined'){
+   const mapButton=el(group,'button','按 1–8 槽填入 RF1.1–1.5、RF2.1–2.3');
+   group.insertBefore(mapButton,t);mapButton.style.marginTop='10px';
+   mapButton.onclick=()=>{
+    const planned=['RF1.1','RF1.2','RF1.3','RF1.4','RF1.5','RF2.1','RF2.2','RF2.3'];
+    if(ids.some(n=>o.rf_ports[n]&&o.rf_ports[n]!==planned[n-1])&&!confirm('将替换原有接线表并清空变动口的衰减值，请按实物核对。继续？'))return;
+    for(const n of ids)if(o.rf_ports[n]!==planned[n-1]){o.rf_ports[n]=planned[n-1];o.attenuation_db[n]=null}
+    render()
+   }
+  }
+  const ports=[['','未连接'],...[1,2].flatMap(b=>ids.map(n=>'RF'+b+'.'+n))];
+  for(let n of ids){
+   const box=el(t,'div');
+   field(box,o.rf_ports,n,'槽位 '+n,ports,{id:'rf'+n,change:()=>{
+    o.attenuation_db[n]=null;if(!id)$('att'+n).value=''
+   }});
+   if(!id)field(box,o.attenuation_db,n,'衰减 (dB)','number',{id:'att'+n,hint:'待确认'})
+  }
+  if(!id){let limits=extra(group,mode==='combined'?'手动试测功率及两种模式共用的频率判限':'射频判定范围');for(let [key,title] of Object.entries(bounds))pair(limits,o.limits,key,title)}
+ }
+ if(mode==='voltage'||mode==='combined'){
+  const group=section('切换板与 JS320','请先核对实板与固件。选路连接会关闭所有通道，未核对接线时请勿实测。'),g=grid(group);
+  field(g,o,'board','板型与固件',['未核实','8TO1 0.1.0','2EN 0.1.1'],{change:()=>{o.serials={A:'',B:'',P6:''};render()}});
+  field(g,o,'switch_ip','切换板 IP 地址','text',{cls:'wide'});
+  if(o.board==='8TO1 0.1.0')field(g,o.serials,'P6','P6 · JS320 序列号');
+  if(o.board==='2EN 0.1.1')for(let key of ['A','B'])field(g,o.serials,key,key+' · JS320 序列号');
+  field(g,o,'reference_ma','参考电流 (mA)','number');
+  field(g,o,'resistance_max_ohm','电阻上限 (Ω)','number')
+ }
+}
+function second(){
+ let o=cfg.hp,s=section('HP3561-12H · 电池电检','电脑负责触发。请确认仪表支持 ASCII SCPI，已选八路 R+V 并开启广播，测完自动上传。');
+ let g=grid(s);address(g,o);field(g,o,'cells_per_slot','每槽电芯码数',[...opt,1,2],{number:true});
+ el(s,'div','V4.2.1 · 启动本批时自动切换并保持 BUS，只触发一次。可在仪表多路页看数，请勿同时手动触发。','notice');
+ let t=table(section('通道对应','按槽位指定仪表通道，各通道不能重复。'));
+ ids.forEach(n=>field(el(t,'div'),o.channels,n-1,'槽位 '+n,[...ids,9,10,11,12],{id:'ch'+n,number:true}));
+ g=grid(section('手动试测参数 · 可选','手动试测保持待核。双码联测请将每槽码数设为 2，保存后从「二号机产线工作台」单独设置电压和内阻上下限（mΩ）。'));
+ pair(g,o,'voltage','电压 V');field(g,o,'resistance_lt','内阻小于 (Ω)','number',{cls:'wide'})
+}
+function third(){
+ let o=cfg.profile,c=cfg.cmw,s=section('CMW100 · 成品射频','填写控制电脑上已验证的 ASCII SCPI 服务。仅连接 USB 时请先核实服务地址。');
+ let g=grid(s);address(g,o);
+ field(g,o,'instance','测量实例',[...opt,...ids],{number:true});
+ field(g,o,'idn','仪器完整身份 (*IDN?)','text',{cls:'full',hint:'可先用一键诊断查看实际应答，核实后填写'});
+ field(g,o,'channel','广播频道',[...opt,'37','38','39']);
+ field(g,o,'field','功率读数',[...opt,['nominal_power_dbm','标称功率'],['peak_power_dbm','峰值功率']],{cls:'wide'});
+ field(g,o,'trigger_s','触发等待 (秒)','number',{hint:'0.01 至小于 5'});
+ const row=el(g,'label','','full choice'),check=el(row,'input');check.type='checkbox';check.id='enabled';check.checked=o.enabled===true;check.onchange=()=>o.enabled=check.checked;
+ row.append('已核实现场软件、测量实例和接线，启用自动读取');
+ let t=table(section('接收路径','按实际槽位指定物理端口。未接线的接头、模块和衰减留空。'));
+ for(const n of ids){
+  const box=el(t,'div');
+  field(box,c.ports,n-1,'槽 '+n+' · 物理端口',ids,{number:true,id:'port'+n,change:render});
+  const num=c.ports[n-1],path=o.routes[num]??={connector:'',converter:'',attenuation_db:null};
+  field(box,path,'connector','RF '+num+' 接头','text',{id:'con'+n});
+  field(box,path,'converter','接收模块','text',{id:'rx'+n});
+  field(box,path,'attenuation_db','仪器衰减 (dB)','number',{id:'loss'+n})
+ }
+ let a=section('功率判定 · 可选','全部留空时只采集。若启用判定，按物理端口填写软件修正量，避免与仪器重复补偿。');
+ pair(grid(a),c,'power','功率 dBm');let z=grid(a);
+ c.correction_db??=ids.map(()=>null);
+ ids.forEach(n=>field(z,c.correction_db,n-1,'RF '+n+' 修正 (dB)','number',{id:'cor'+n}))
+}
+
+function render(){
+ $('form').replaceChildren();$('machines').replaceChildren();$('error').textContent='';
+ station=mode==='hp'?2:mode==='cmw'?3:1;
+ machines.forEach(([title,tip],i)=>{
+  const b=el($('machines'),'button','',station===i+1?'active':'');
+  el(b,'b','0'+(i+1));const text=el(b,'span');el(text,'strong',title);el(text,'small',tip);
+  b.onclick=()=>{if(station!==i+1){mode=[cfg.lastM1||'identify','hp','cmw'][i];render()}}
+ });
+ const ready=station===1?cfg.m1&&(mode!=='identify'||cfg.identify_routing):station===2?cfg.hp:cfg.profile&&cfg.cmw;
+ $('save').disabled=$('diagnose').disabled=!ready;
+ if(station===1)cfg.lastM1=mode;
+ if(ready)[first,second,third][station-1]();
+ else $('error').textContent='本工位的配置文件缺失或损坏，请检查解压是否完整。'
+}
+function draft(){
+ let values={},slots=ids;
+ if(station===1){
+  let keys=[];
+  if(mode!=='voltage'){
+   keys.push('cmp_ip','cmp_port','trigger_s','limits','rf_ports');
+   if(mode!=='identify')keys.push('attenuation_db');
+   if(mode==='combined')keys.push('manual_trigger_retries');
+   slots=ids.filter(n=>cfg.m1.rf_ports[n])
+  }
+  if(['voltage','combined'].includes(mode))keys.push('board','switch_ip','serials','reference_ma','resistance_max_ohm');
+  keys.forEach(k=>values[k]=cfg.m1[k]);
+  if(mode==='identify')values.trigger_s=cfg.identify_trigger_s;
+  if(mode!=='voltage')values.rx=mode==='identify'?cfg.identify_rx:cfg.m1.rx
+ }else if(station===2){
+  values={...cfg.hp};
+  if(values.voltage?.every(v=>v==null))values.voltage=null
+ }else{
+  values={...cfg.cmw,...cfg.profile};
+  if(values.power?.every(v=>v==null))values.power=null;
+  if(values.correction_db?.every(v=>v==null))values.correction_db=null;
+  values.routes=Object.fromEntries(Object.entries(values.routes).filter(([k,v])=>v.connector||v.converter||v.attenuation_db!=null));
+  slots=ids.filter(n=>values.routes[values.ports[n-1]])
+ }
+ return {mode,values,slots,stamp:cfg.stamp}
+}
+$('save').onclick=async()=>{
+ if(writing)return;
+ writing=true;$('save').disabled=true;$('diagnose').disabled=true;
+ try{
+  const dataToSave=draft();
+  let response=await fetch('/configure',{method:'POST',headers:{'Content-Type':'application/json','X-Panel':cfg.token},body:JSON.stringify(dataToSave)});
+  let data=await response.json();
+  if(!response.ok)throw new Error(data.error);
+  location.replace('/field')
+ }catch(e){$('error').textContent=e.message;writing=false;$('save').disabled=false;$('diagnose').disabled=false}
+};
+fetch('/settings').then(r=>r.json()).then(c=>{
+ cfg=c;cfg.lastM1=cfg.radio_mode;const wanted=new URLSearchParams(location.search).get('mode');mode=[...Object.keys(types),'hp','cmw'].includes(wanted)?wanted:cfg.mode;$('notice').textContent=c.notice;$('version').textContent='v'+c.version;$('back').hidden=!c.active;render()
+}).catch(e=>{$('error').textContent='无法加载设置，请检查工作台。'+e.message});
+$('diagnose').onclick=()=>{
+ sessionStorage.setItem('ccl-draft',JSON.stringify(draft()));location.href='/diagnostics'
+}
+</script>
+</html>

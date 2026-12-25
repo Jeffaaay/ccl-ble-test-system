@@ -1,0 +1,18 @@
+/* ---- usb_test.html fragment (its own styles come later in the page, so these need real specificity) ---- */
+!!#js320Test{border-color:var(--k);color:var(--k);background:#fff}
+!!#js320Test:hover{background:var(--k200);color:var(--kh)}
+!!#js320Test:disabled{border-color:var(--g300);color:var(--g300);background:#fff}
+!!#usbDialog{border:1px solid var(--g420);border-radius:12px;color:var(--g900);box-shadow:none;font-family:var(--font)}
+!!#usbDialog::backdrop{background:rgba(0,0,0,.5)}
+!!#usbDialog p{color:var(--g700)}
+!!#usbDialog .usbBar span{color:var(--g700)}
+!!#usbDialog #usbStatus{background:var(--g50);border-radius:8px;color:var(--g900)}
+!!#usbDialog #usbStatus[data-state=ok]{color:var(--okd);background:var(--okbg)!important}
+!!#usbDialog #usbStatus[data-state=fail]{color:var(--ngd);background:var(--ngbg)!important}
+!!#usbStats div{background:#fff;border:1px solid var(--g420);color:var(--g700)}
+!!#usbStats b{color:var(--g900);font-family:var(--mono)}
+!!#usbStats div:first-child b{color:var(--g900)}
+!!#usbZip{color:var(--kh)}
+!!#usbRun{background:var(--k);color:#fff;border-color:var(--k)}
+!!#usbRun:hover{background:var(--kh);color:#fff}
+!!#usbRun:disabled{background:var(--g300);border-color:var(--g300);color:var(--g50)}

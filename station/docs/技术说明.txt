@@ -1,8 +1,22 @@
-CCL-Field 0.2.3    命令行与联测记录
+CCL-Field v0.4.20    命令行与联测记录
+
+主入口自动启动 desk 网页。设置保存在本机，workbench.local.json 记录工位与射频模式。
+诊断输出在 Results/diagnostics，不占生产批号。traffic.json 按事件记录收发原始字节、命令及耗时，exceptions.json 记录异常。JS320 采样保存为 NPY。
 
 在解压目录进入 PowerShell，可执行 .\CCL-Field.exe --help 和 .\CCL-Field.exe 各子命令 --help。
 --self-test 只使用模拟数据。菜单入口按程序所在目录读写。命令行默认相对于当前工作目录读写。
 各批次输出到 Results 下，批号请使用正整数。采集员按《现场先看》操作。以下命令使用前也须核对相同的现场条件。
+
+一号机产线工作台使用独立的 m1-line.local.json。八路综合判定、PLC 接口及第九路复核见 docs/M1-WebSocket.md。
+新建配置的 PLC 端口 8766、第九路复核端口 8767 默认用普通 TCP 文本。PLC 源 IPv4 必填，复核源 IPv4 留空时不监听复核端口。
+m1-line.local.json 的 verify_rf 为第九路射频口，默认 RF2.4，可选首测未用的口。verify_notify 为真时复核结果同时通知 PLC，默认假。旧文件缺这两项时按默认值处理。
+复核端每次发一行 UTF-8，格式为复核号、首测批号、原位置、实扫二维码，如 V001,1,1,000000000001。也可传单行 JSON。
+仅在本机授权后受理普通 TCP 复核。每次等完整回复，只有复核号相同且状态为 MATCH 才通过。现场实际报文尚待核实。
+一、二号机各接口均可独立改选 WebSocket，PLC 还可用普通 TCP 二进制。升级保留旧设置，缺少协议字段的接口沿用 WebSocket。
+一号机 PLC 批次按槽判定。原始报告保留缺测原因和 HOLD，产线记录将缺测槽记为 FAIL，回 1。八槽全部缺测时不喷码，回 11111111。两种情况都要确认原八位。
+一号机可按次授权喷码。个别槽缺测按原位发跳过指令，其他合格槽按序发 ID。收齐八个回执后再返回八位结果。喷码收件记录在 Results/Machine1_Inspection/inkjet.sqlite3，实际印刷需另行验证。
+若标签 ID 冲突、选路异常或关断未确认，则整批待核。喷码回执失败时立即停发并保留原判，不回八位。
+以下命令行不启动产线接口。
 
 一号机
 .\CCL-Field.exe m1 probe --config settings.json --cycle 1 --confirm-wiring
@@ -12,35 +26,101 @@ CCL-Field 0.2.3    命令行与联测记录
 切换板使用 TCP 5500。连接即全关。先按配置核对 HELLO 及 STATUS IDLE 0 0 0，身份不符则退出。
 八选一板握手为 HELLO 8TO1 0.1.0，serials.P6 绑定一台 JS320。SELECT 序号 槽号 0，槽号为 1–8。
 2EN 旧板握手为 HELLO 2EN 0.1.1。A 接 1–4，B 接 5–8。该板只接一台时仅测实际接线的一组。
-两种板都按升序逐槽测，每轮要求关断应答和 IDLE。仅射频不访问切换板，命令示例如下。
+普通试测按升序逐槽测，产线工作台按八个射频口的固定顺序选通对应槽，每轮要求关断应答和 IDLE。仅射频不访问切换板，命令示例如下。
 .\CCL-Field.exe m1 rf --config settings.json --cycle 4 --slots 1 5 --confirm-wiring --confirm-rf-reset
 单片复测及第九路核对见 docs/M1复核.md。三台设备在 handoff.json 中保存 CCL1 报文预览，未实际收发。
 板上报 READY 并不证明模拟开关已实际导通。先用两个可区分的信号做直连和换位验证。
-预先开电压流，丢弃 READY 之前的旧数据块。按时基与抽取步长计算有效采样率。仅接受连续的 1 MHz 窗口。
+八选一每槽 SELECT 前暂停电压流，READY 后重开，丢弃首块，按采样编号收连续 20 万点。有效采样率为 1 MHz。
 summary.csv 是逐片摘要。完整条件、重试、指标和回包见 report.json。NPY 是 float32 电压数组，单位 V。
 first_utc 对应首样本，last_utc 为按采样率推算的末样本。两者与 ready_time64、rf_start_time64、rf_end_time64
-均采用 Joulescope time64。射频起止为电脑调用时刻。USB 与射频按同一次选通关联，无共用硬件触发，三频道可能跨出 200 ms。
+均采用 Joulescope time64。八选一仅用这些值诊断，设备 UTC 可为空。以电脑单调时钟（*_mono，秒）控制时序。射频起止为电脑调用时刻。USB 与射频按同一次选通关联，无共用硬件触发，三频道可能跨出 200 ms。
 同批不同槽读到同一 ID 均待核。联调未接入生产数据库，批次异常时整批待核，已完成的原判定保留在 before_abort。
 如需对照已测的历史 ID，tested_ids_db 填本机可信的 tested_ids.db 副本路径，留空时不查旧库。
 相对路径按 settings.json 所在目录计算，可用正斜杠。history_match 为真表示旧库有记录，不能证明喷印完成。
 旧库只读。对明确 RUN_PASS 或 RUN_FAIL 的标签查重。历史重复标记 E105，待核项仍待核。无打印回执，不写已测库。
 rf_state 单列原射频结论，resistance_state 为压降结论。明确的射频超限判 NG。射频合格但压降不足三组，
 或直流基线、有效发射电压非正时，联测整片待核。波形独立结论照常记录。该检查假设测量标签的正向直流电压。
+PVTime 为 99 且标称或峰值功率为 NAV/INV 时记「未测到」，不查 DPAYload。功率有效时读取同一次触发的剩余回包，诊断值在 temperature_diagnostic，不参加 ID 投票、功率验收或喷码。同批码 0、99 的广播和历史尝试按不同槽位检查 MAC 和完整 26 字节内容，任一重复则相关槽全部待核，不按计数增减判断。
 可靠性码 98 的全套回包只作旧版对照，见 reference_only。它不作为通过、超限或 ID 投票依据。
 
+波形校验（v0.4.20）
+背景：现场 CMP180 用过 RF2.x 口之后，DPAYload 不再更新，继续返回此前最后解出的广播，或返回 0,0、0,NCAP,NCAP，可靠性码仍为 0。*RST 不恢复，重启仪器恢复。
+所有 CMP180 测量都生效：仅验读码、蓝牙射频、联测（手动与 PLC）、第九路复核、全设备诊断和 cmp 子命令。v0.4.18、v0.4.19 只用于仅验读码。实现在 ccl/id_reader.py 和 ccl/fdev.py，由 ccl/cmp180_live.py 调用。
+仅验读码固定纯接收，settings.json 的 identify_routing 不再生效，保存设置时不再写入。其余模式的选路命令与 v0.4.17 相同。
+PVTime 码 0 且已读 DPAYload 的捕获，先照常读一次 SYSTem:ERRor?，再追加 FETCh:BLUetooth:MEAS:MEValuation:TRACe:FDEViation:CURRent?，随后读 SYSTem:ERRor? 直到无错误。仅验读码另追加 FETCh:BLUetooth:MEAS:ISIGnal:ADETected:AADDress:LENergy:LE1M?，只作记录，不用于编号。
+附加查询严格一问一答：单独发出，应答收完或超时之前不发任何指令；超时后才发一次 *IDN? 重新对齐。v0.4.18 在首次查询后紧跟 *IDN?，真实 CMP180 丢弃应答并记 -410 Query interrupted。
+联测的每槽射频测量受选通时限约束，预算不超过 0.82 秒。波形等待时间取剩余时间减去收尾预留（50 ms，另为每个未测频道留 70 ms）。可用时间不足 60 ms 时本频道不读波形，id_check.trace 记 no_time。其余模式的附加读取不占每口 6 秒预算。
+波形应答等待 1.5 秒，广播地址 0.6 秒；从未得到过应答的查询等待 4 秒，此后按最慢应答的 2.5 倍放宽，上限 4 秒。连续两次超时即停用，至少 60 秒后在下一口测量开始时再试一次，从未成功过的查询最多再试四次。
+从未应答且错误队列报指令错误（-100 至 -199）的查询视为仪器不支持，停用到程序重启。超时后无法重新对齐的查询结束本批，并停用到程序重启。及时返回但错误队列有记录的应答只作记录，不用于编号，也不停用。
+附加读取在 SCPI 记录中带 extra，含 ms、state（answered、late、timeout）、characters 和 errors；超时后的对齐记 resync。
+波形按 LE 1M 广播信道解白化，核对 24 位 CRC。CRC 通过的广播与 DPAYload 不同或 DPAYload 为空时，corrected_hex、tag_id、mac_address 取自波形，raw.dpayload 仍为仪器原始应答。
+channels[].id_check 记录 source（dpayload、trace 或空）、trace（match、crc_ok、no_packet、off、no_time、no_reply、unreadable、decoder_error，或 error 加仪器错误）、trace_ms、dpayload（read、empty、differs）和 fdev 序号。
+events[].rf.fdev 每条为一次波形读取，含 characters、points、not_numbers、ms、state、errors、head、tail、sha256_16 和 decode。int16_100hz_zlib_b64 为 base64、zlib、小端 int16，单位 100 Hz，-32768 表示非数值。每口最多保存 6 条，未解出或与直读不一致的另存至 12 条。
+reply_zlib_b64 为完整原始应答（base64、zlib、ASCII）。程序启动后的前 3 条，以及未解出、含非数值或带错误的波形保存此项，每口至多 12 条，此时不再另存 int16。单口波形数据合计超过 400000 字符后只留摘要，记 data_not_stored。
+events[].rf.id_guard 汇总本口结果。stale 为真表示有广播被判为旧数据，withdrawn 列出被撤回的编号和原因，repeated 为同一口内重复，seen_before 为十分钟内已出现。被撤回的读数 tag_id 置空，原值在 stale_tag_id。trace_results 统计本口各次捕获的波形结果。
+同一广播在同一口的两个不同频道都由波形 CRC 确认时，视为从空中收到两次，不按旧数据处理。无波形时，广播内容不变的标签无法与旧数据区分，按旧数据处理。
+有旧数据的槽位记 rf_duplicate 和 rf_stale，状态待核，原因为「仪器返回旧广播，编号不可信。请重启 CMP180 后重测」。联测和 PLC 批次按待核项处理，整批不返回八位结果。第九路复核读到旧数据时结论为 HOLD。
+跨槽重复检查对取自波形的读数使用波形中的 26 字节广播，不再使用该次捕获的 DPAYload 原文。
+DPAYload 回 0,NCAP,NCAP 时按未捕获广播处理，不再中止本批，原应答在 id_check.dpayload_reply。
+followup 子命令遇到取自波形的编号（id_check.source 为 trace）时，用报告里保存的波形重新解码并核对 CRC。报告未保存该频道波形时不通过。
+v0.4.19 仅验读码的 35 批记录中，4 批连接被拒。v0.4.20 离线回放其余记录中的 364 条波形，均通过 CRC，载荷与原报告一致。其中 363 条被选作频道结果，另有 1 条额外捕获。联测、PLC 批次和第九路复核中的波形读取尚未在现场验证。
+
+一号机八选一电压采集耗时
+以 report.json 顶层 elapsed_ms 核对整批耗时，与旧版口径一致，含分析、NPY 保存、SVG 绘制和保存。最终报表生成、手动预热另计。
+usb_reused 表示是否复用 JS320 连接。usb_setup_ms 和 board_setup_ms 分别记录 USB 和切换板准备耗时。
+before_scan_ms 为开始扫描前的耗时，scan_ms 为扫描耗时。所有 _ms 字段的单位为毫秒。
+events 逐槽记录 subscribe_ms（订阅）、wait_ms（等待采样）、status_ms（状态查询）、off_ms（关断）和 idle_ms（空闲确认）。
+npy_ms、render_ms、svg_write_ms、analysis_ms 分别记录保存原始数据、绘图、写入波形图和分析耗时。
+后台处理可能与后续槽位采集重叠，不能直接将各项耗时相加作为整批耗时。
+
+一号机压降和射频参数
 参考电流 reference_ma 默认 14.5 mA，旧波形对照也验证了 12 mA。resistance_max_ohm 默认 10 Ω。
 以至少三组有效发射压降分别除以参考电流，平均值不超过上限才通过。这与二号机实测交流内阻是两个指标。
 settings.json 内 limits 是参考版初始射频范围。前两项用 dBm，后三项用 kHz，区间含两端。
-联测单频道 trigger_s 默认 0.4 秒，须小于 0.82 秒。三次超时可能超出总预算。各项需用现场样本和批准的参数核对。
+手动「释放 MEAS1」记录见 Results/m1-maintenance/MEAS1-*.json，确认状态为 OFF,ADJ,INV。一号机批次在 report.json 的 ccl_version 记录工作台版本。
+仅验读码默认 identify_rx.threshold 为 -32，identify_trigger_s 为 1 秒，衰减 0，码 6 不重试。联测默认门限 -20，trigger_s 为 0.4 秒。手动联测 manual_trigger_retries 可设 0–2，默认 1。重试受每槽 0.82 秒总预算限制，窗口可缩短或跳过。PLC 首测码 6 不重试并结束该槽射频采集。每口下发和回读见 report.json 的 events[].rf.requested、readback，重试临时调整和恢复见 trigger_adjustments，逐次回包见 channels[].history。成功回读后如在触发前中断，已确认的设置留在 events[].rf_setup。配置失败或射频采集中断时查看 rf_error。
 菜单 4 与 cmp 子命令独立运行，单频道默认 1 秒。该子命令如需覆盖配方，请将 limits 内部的五项单独保存为 JSON，
 传入 --limits 文件名。单片超过切换预算时保留日志，先定位哪个频道花时最多。
 
 二号机
-回放命令示例，数值仅用于离线验证。请从上一次的目录复制完整 hp.raw 到当前目录，保留最后一行结束符。
-.\CCL-Field.exe hp --cycle 101 --replay hp.raw --voltage 2.8 3.3 --resistance-lt 10
-真实测试需使用 --host IP --port 端口号 --confirm-scpi 替换 --replay hp.raw，并确认接线和仪器预设。
+产线工作台使用 m2-line.local.json。新建配置默认用普通 TCP 文本，PLC 端口 port 为 8000，扫码端口 scan_port 为 8001。
+任一端为普通 TCP 时须分开监听。两端均用 WebSocket 时，/plc 和 /scan 共用 port，分别使用令牌。
+普通 TCP 仅限可信隔离网络。保存前须填写对应的 PLC 和扫码端源 IPv4。扫码数据不能触发测量。
+TCP 扫码每件一行，UTF-8，每行最多 16 KiB，行尾发实际的 CR、LF 或 CRLF（十六进制 0D、0A 或 0D 0A）。
+csv（默认）、pipe、tab 分别用逗号、竖线、制表符。000739,000740 和 000739, 000740 都按原顺序收码。
+文本单行 NoRead 或 NA 记为 NA,NA，连续多行逐件占位。单码 000739 记为 000739,NA，码位未知。两行单码不会拼成一件。
+推荐三列 s001,000739,000740。同号同内容重试不重复入队，同号异内容拒收。
+无号扫码每行一件，无号完整双码即使整对重复也会另占一件，扫码枪每件只能发一次。
+WebSocket 和 TCP 的 JSON 扫码仍需三个字段，如 {"scan_id":"s001","qr1":"000739","qr2":"000740"}。缺码字段填 "NA"。
+默认仅预览，回复 PREVIEW，不入队，不能授权。格式错误也可能回 PREVIEW，须核对原文。关闭服务，取消仅预览并保存后重新开启，正式成功回 OK，失败回 ERR。
+扫码应答均以 CRLF 结束。正式模式格式错误会断开扫码连接，核对原件和队列后再继续。详见 docs/M2-WebSocket.md。
+确认当批触发、八行完整且格式和通道正确后，按槽独立判定。合格回 0，以下情况固定判 NG（1）。
+电压或内阻越限、缺码（含单码、NoRead、NA）、单路测量失败、过量程、零电压或非正内阻，该槽均回 1。
+同批重码的相关槽都回 1。正式检测还查历史生产记录，命中时只判当前槽，历史结果不变。
+软件不自动识别缺电池。NoRead 或单路无效不能证明实物缺电池。升级前已人工确认缺电池的待测件仍判 NG。
+八路回包完整且每路均无有效读数时，按八件 NG 处理，文本回 11111111。即使全无效回包重复也按此处理，请检查实物、仪表和接触。
+仪表通信故障、行数或通道错误、格式异常、含有效读数的整批回包与上次完全相同时，保持 HOLD，整批不发八位结果。
+例如只有槽 3 内阻越限。普通 TCP 文本授权后，PLC 发一次字符 1，收齐 00100000 即可，无需回 ACK。
+电脑发完结果自动结束本批，无法据此判断 PLC 是否收到。仅在下一批到位后再发 1，重复触发可能消耗下一批扫码记录。
+如收发异常或升级后仍有待处理批次，先停线核对原八件、批号及 PLC 收发记录。隔离或处理原批后再按提示复位，勿盲目重发。
+复测同一批样品时，先隔离测试件。上批结束后撤销常规授权，保持 PLC 连接，重新扫满八件，核对队首后点「单批调试复测」。
+仅本批跳过历史查重。PLC 收到真实 0/1，0 可能触发放行。发送结果后自动撤销授权。复测单独计数，不计入生产良率和后续查重。
+清空队列前，先处理完上批，撤销授权并关闭服务。到「实时工位」的「扫码队列」点「清空队列」并确认。
+所有日期尚未分批的记录都会移出队列，历史和 CSV 标为 CLEARED，已测批次不变。原二维码可重扫，已清空的 scan_id 不得复用。
+
+以下是手动试测和回放。
+产线内阻限值为 mΩ，原命令行的 --resistance-lt 为 Ω。两种模式的设置互不覆盖。
+仪表 V4.2.1 启用八路 R+V，在面板打开广播（测完自动上传）。可亮屏停在「多路」页。禁止手按 TRG 或其他程序同时测量。
+确认端口支持 ASCII SCPI、允许软件设置总线触发后再运行。下列地址、端口、批号需替换为现场值。
+.\CCL-Field.exe hp --cycle 101 --host 192.0.2.1 --port 502 --confirm-scpi --set-bus
+软件设置 TRIG:SOUR BUS，回读 TRIG:SOUR? 确认 BUS 后只发一次 TRG，等待一组八行数据。不改量程，不自动切回 MAN。
+未收到主动回包则超时待核，不发 FETC? 补读。实机试测始终 HOLD，不得放行。超时或提前回包时先停测核查。
+在 Results/m23 下查看本批 report.json 中的 hp_preflight、触发命令 trigger.raw 和测量回包 hp.raw。
 --channels 3,2,1,4,5,6,7,12 表示按槽位排列的通道号。--empty 5 声明第 5 槽空，仍要求收到八行。
-电压含上下限，正内阻严格小于设定值。缺少判定配方只记录。网页按原槽位补码，命令行可用 --qr-file。见 docs/HP3561.md。
+
+回放命令示例，数值仅用于离线验证。请从上一次的目录复制完整 hp.raw 到当前目录，保留最后一行结束符。
+.\CCL-Field.exe hp --cycle 102 --replay hp.raw --voltage 2.8 3.3 --resistance-lt 10
+回放不能验证触发时序或本批数据。网页按原槽位补码，命令行可用 --qr-file。详见 docs/HP3561.md。
 
 三号机
 用 --manual 记录已读到的 dBm。例中的字段名与信道要换成现场实际值。仪器已有补偿则加 --compensated。

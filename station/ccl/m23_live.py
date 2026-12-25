@@ -3,19 +3,22 @@
 import argparse
 from dataclasses import asdict
 from datetime import datetime, timezone
+from hashlib import sha256
 from ipaddress import IPv4Address
 import json
 import math
 from pathlib import Path
+import re
 import shutil
 import socket
+from . import wire
 import subprocess
 import sys
-from time import monotonic
+from time import perf_counter as monotonic
 from uuid import uuid4
 
 from .hp_codes import read_cells
-from .meters import judge_battery, judge_power, parse_scan
+from .meters import ChannelDiagnostic, ResistanceOverrange, judge_battery, judge_power, parse_scan
 from .model import Piece
 from .plc import Frame, Kind, handshake_preview
 from .workflow import apply_cell_codes, check_unique, result_for, valid_code
@@ -23,6 +26,7 @@ from .workflow import apply_cell_codes, check_unique, result_for, valid_code
 
 MAX_RAW = 65536
 TRIGGER = b"TRG\n"  # HP3561H V3.0, printed pp. 73, 77–78. RV and channels preset.
+SET_BUS = b"TRIG:SOUR BUS\n"
 
 
 def _unique_object(items):
@@ -60,35 +64,84 @@ def _check_hp_stop(stop):
         raise InterruptedError("已停止本批电检，请确认仪表空闲后再开始新批次")
 
 
+class HPScanError(ValueError):
+    pass
+
+
+def _hp_quiet(sock, folder, name, stop):
+    _check_hp_stop(stop)
+    sock.settimeout(0.05)
+    try:
+        pending = sock.recv(4096)
+    except TimeoutError:
+        return
+    (folder / name).write_bytes(pending)
+    raise HPScanError("触发前已有数据或连接关闭，未触发。请停用连续测量并确认仪表空闲")
+
+
+def _hp_select_bus(sock, report, stop, timeout):
+    replies = report["hp_preflight"] = {}
+    deadline = monotonic() + timeout
+
+    def query(command, key, allowed, problem):
+        _check_hp_stop(stop)
+        if monotonic() >= deadline:
+            raise HPScanError("总线预检超时，未触发")
+        sock.sendall((command + "\n").encode("ascii"))
+        reply = bytearray()
+        while b"\n" not in reply:
+            _check_hp_stop(stop)
+            left = deadline - monotonic()
+            if left <= 0:
+                raise HPScanError(f"{command} 查询超时，未触发")
+            sock.settimeout(min(left, 0.1))
+            try:
+                data = sock.recv(4096)
+            except TimeoutError:
+                continue
+            if not data:
+                raise HPScanError(f"{command} 查询中断，未触发")
+            reply.extend(data)
+            if len(reply) > 4096:
+                raise HPScanError(f"{command} 回包过长，未触发")
+        replies[key] = reply.decode("ascii", "backslashreplace").rstrip("\r\n")
+        if not re.fullmatch(rb"[ -~]+\r?\n", reply) or replies[key].strip().upper() not in allowed:
+            raise HPScanError(problem + "，未触发")
+
+    query("*IDN?", "*IDN?", {"HOPETECH,3561,V4.2.1"}, "仪表身份与现场 V4.2.1 不符")
+    query("FUNC?", "FUNC?", {"RV"}, "请确认仪表为 R+V 模式")
+    query("TRIG:SOUR?", "before", {"MAN", "BUS"}, "请确认仪表空闲且处于 MAN 或 BUS")
+    _check_hp_stop(stop)
+    sock.settimeout(timeout)
+    sock.sendall(SET_BUS)
+    replies["command"] = SET_BUS.decode("ascii").strip()
+    query("TRIG:SOUR?", "after", {"BUS"}, "未确认切换到 BUS")
+
+
 def _hp_capture(args, folder, report, *, stop=None):
-    """A fresh TCP session per batch. No retry or FETCH of an older result."""
     response = folder / "hp.raw"
     _check_hp_stop(stop)
     if args.replay:
         return _copy_input(args.replay, response)
     buf = bytearray()
     trace = report["chunks"] = []
-    with socket.create_connection((str(args.host), args.port), args.timeout) as sock:
-        # Refuse a pre-existing stream. This cannot rule out late data from a
-        # previous trigger, so the instrument must also be idle and exclusive.
-        sock.settimeout(0.05)
-        try:
-            pending = sock.recv(4096)
-        except TimeoutError:
-            pass
-        else:
-            (folder / "pretrigger.raw").write_bytes(pending)
-            raise ValueError("触发前已有数据或连接关闭，请检查广播模式与协议")
+    report["hp_stage"] = "connect"
+    with wire.connect(socket.create_connection, (str(args.host), args.port), args.timeout) as sock:
+        _hp_quiet(sock, folder, "pretrigger.raw", stop)
+        report["hp_stage"] = "setup"
+        _hp_select_bus(sock, report, stop, args.timeout)
+        _hp_quiet(sock, folder, "before_trg.raw", stop)
         sock.settimeout(args.timeout)
         _check_hp_stop(stop)
-        (folder / "trigger.raw").write_bytes(TRIGGER)
+        report["hp_stage"] = "sending"
         start = monotonic()
         sock.sendall(TRIGGER)
+        report["hp_stage"] = "waiting"
+        (folder / "trigger.raw").write_bytes(TRIGGER)
         complete_at = None
         try:
             while True:
                 _check_hp_stop(stop)
-                # Read past the eighth terminator briefly to catch extra channels.
                 end = start + args.timeout if complete_at is None else complete_at + 0.1
                 remaining = end - monotonic()
                 if remaining <= 0:
@@ -106,27 +159,65 @@ def _hp_capture(args, folder, report, *, stop=None):
                 buf.extend(chunk)
                 trace.append({"offset_ms": _ms(start), "bytes": len(chunk)})
                 if len(buf) > MAX_RAW:
-                    raise ValueError("HP 回包超过 64 KiB，检查连续广播")
+                    raise HPScanError("回包过长，请检查是否连续上传")
                 if complete_at is None and buf.count(b"\n") >= 8:
                     complete_at = monotonic()
                     report["trigger_to_eight_lines_ms"] = _ms(start)
                     if complete_at - start > args.timeout:
-                        raise TimeoutError("八行回包超过时限")
+                        raise HPScanError("八行回包超过时限，请核查仪表状态")
         finally:
+            report["hp_lines"] = buf.count(b"\n")
             response.write_bytes(buf)
         _check_hp_stop(stop)
-        if complete_at is None:
-            report["errors"].append(f"超时或提前断开，仅收到 {buf.count(10)} 个 LF")
+        if not buf:
+            raise HPScanError("已发送 TRG，未收到新扫描。请核对仪表广播是否开启、是否在多路页")
+        if buf.count(b"\n") != 8 or not buf.endswith(b"\n"):
+            raise HPScanError(f"回包不完整或有额外数据，收到 {buf.count(10)} 行，应为 8 行")
+    report["hp_stage"] = "received"
     return bytes(buf)
+
+
+def _check_scan_repeat(args, folder, report, raw, *, all_invalid=False):
+    lines = raw.splitlines()
+    if len(lines) != 8 or {line.rsplit(b",", 1)[-1] for line in lines} != {
+            f"{ch:02d}".encode() for ch in args.channels}:
+        return
+    digest = sha256(b"\n".join(sorted(lines))).hexdigest()
+    report["scan_sha256"] = digest
+    last = folder.parent / f".hp-{args.host}-{args.port}.sha256"
+    if last.is_file() and last.stat().st_size == 64 and last.read_bytes() == digest.encode("ascii"):
+        report["freshness"] = "possible_repeat"
+        if all_invalid:
+            return  # Structurally sound paired scan. Only eight NG results are possible.
+        raise HPScanError("八路数据与上次完全重复，未确认新扫描。请整排移位复核")
+    pending = last.with_suffix("." + uuid4().hex + ".tmp")
+    pending.write_bytes(digest.encode("ascii"))
+    pending.replace(last)
 
 
 def _battery(args, folder, report, pieces, *, stop=None):
     active = {s: p for s, p in pieces.items() if s not in args.empty}
+    if args.set_bus:
+        report["freshness"] = "unverified"
     if args.qr_file:
         codes = _json(_copy_input(args.qr_file, folder / "codes.json"))
         count, rows = read_cells(args.cycle, active, codes)
         report["cells_per_slot"] = count
+    channel_errors = capture_hp_rows(args, folder, report, pieces, stop=stop)
+    _judge_trial(args, report, pieces, active, channel_errors)
+    if args.qr_file:
+        apply_cell_codes(active, rows, count)
+
+
+def valid_hp_reading(values):
+    return values.get("volts") not in (None, 0) and (values.get("ohms") or 0) > 0
+
+
+def capture_hp_rows(args, folder, report, pieces, *, stop=None, separate_diagnostics=False):
+    """One fresh eight-channel scan. Both trial and line modes use the same checks."""
     raw = _hp_capture(args, folder, report, stop=stop)
+    if args.set_bus and not separate_diagnostics:
+        _check_scan_repeat(args, folder, report, raw)
     errors = report["errors"]
     if raw.count(b"\n") != 8 or not raw.endswith(b"\n"):
         errors.append("须收齐八行且每行以 LF 或 CRLF 结束，拒绝截断或额外数据")
@@ -134,6 +225,8 @@ def _battery(args, folder, report, pieces, *, stop=None):
     # an actionable subset. Use the shared parser for units and failure codes.
     mapped = dict(zip(args.channels, pieces.values()))
     missing = set(mapped)
+    channel_errors = {}
+    readings = {}
     for line_no, row in enumerate(raw.removesuffix(b"\n").split(b"\n"), 1):
         suffix = row.removesuffix(b"\r").split(b",")[-1]
         if len(suffix) != 2 or not suffix.isdigit() or int(suffix) not in mapped:
@@ -147,18 +240,40 @@ def _battery(args, folder, report, pieces, *, stop=None):
         try:
             volts, ohms = parse_scan(row + b"\n", {ch})[ch]
         except ValueError as exc:
-            errors.append(f"第 {line_no} 行通道 {ch:02}：{exc}")
+            if isinstance(exc, ResistanceOverrange):
+                readings[ch] = dict(volts=exc.volts)
+            channel_errors[ch] = str(exc)
+            if separate_diagnostics and isinstance(exc, ChannelDiagnostic):
+                report.setdefault("channel_diagnostics", {})[ch] = str(exc)
+            else:
+                errors.append(f"第 {line_no} 行通道 {ch:02}：{exc}")
             continue
-        mapped[ch].values.update(volts=volts, ohms=ohms)
+        readings[ch] = dict(volts=volts, ohms=ohms)
     if missing:
         errors.append(f"缺少通道 {sorted(missing)}")
+    if args.set_bus and separate_diagnostics:
+        # Decode before checking for a repeat, but never attach stale readings to a new product.
+        report["all_invalid"] = not errors and not any(valid_hp_reading(v) for v in readings.values())
+        _check_scan_repeat(args, folder, report, raw, all_invalid=report["all_invalid"])
+    for ch, values in readings.items():
+        mapped[ch].values.update(values)
+    return channel_errors
+
+
+def _judge_trial(args, report, pieces, active, channel_errors):
+    errors = report["errors"]
     for p in pieces.values():
         if errors:
-            p.decide("HOLD", "整批回包异常，核查原文")
+            note = "本路已读，整批有异常，待核" if "ohms" in p.values else "缺少有效通道读数，核查原文"
+            p.decide("HOLD", channel_errors.get(p.values["channel"], note))
         elif p.slot in args.empty:
             p.decide("HOLD", "声明为空位，仅记录实际回包")
         elif p.values["ohms"] <= 0:
             p.decide("HOLD", "零阻或负阻，复核接触、短路与调零")
+        elif p.values["volts"] == 0:
+            p.decide("HOLD", "零电压，复核接触和极性")
+        elif args.set_bus:
+            p.decide("HOLD", "已收到触发后回包，整排移位验证前待核")
         elif not args.voltage:
             p.decide("HOLD", "仅采集，未给判定配方")
         else:
@@ -177,8 +292,6 @@ def _battery(args, folder, report, pieces, *, stop=None):
         "ng_mask": result.ng, "hold_mask": result.hold,
         "would_mark": [s for s, p in active.items() if p.status == "NG"],
     }
-    if args.qr_file:
-        apply_cell_codes(active, rows, count)
 
 
 def _interpreter(executable):
@@ -377,6 +490,7 @@ def _arguments(argv):
     source.add_argument("--replay", type=Path)
     hp.add_argument("--port", type=int)
     hp.add_argument("--confirm-scpi", action="store_true", help="已确认多路 RV、空闲、ASCII SCPI")
+    hp.add_argument("--set-bus", action="store_true", help="允许设置并保持 BUS，回读后触发一次，等待主动上传")
     hp.add_argument("--channels", type=_mapping, default=list(range(1, 9)))
     hp.add_argument("--empty", type=_mapping, default=[], help="已知空槽，仍要求仪器返回八行")
     hp.add_argument("--qr-file", type=Path, help="按批次和原槽位绑定每槽 1 或 2 个电芯码")
@@ -403,6 +517,8 @@ def _arguments(argv):
     if not 1 <= a.cycle <= 0x7fffffff or not 0 < a.timeout <= 120:
         parser.error("检查批次号和超时秒数（最大 120）")
     if a.device == "hp":
+        if bool(a.host) != a.set_bus:
+            parser.error("在线采集请用 --set-bus 确认切换至 BUS，回放不能设置触发源")
         if a.host and not (a.confirm_scpi and a.port and 1 <= a.port <= 65535):
             parser.error("现场采集须指定 --port 和 --confirm-scpi")
         if len(a.channels) != 8 or len(set(a.channels)) != 8 or not set(a.channels) <= set(range(1,13)):
@@ -469,8 +585,18 @@ def main(argv=None, *, stop=None, folder=None):
     except (OSError, ValueError, OverflowError, KeyboardInterrupt, EOFError) as exc:
         report.pop("electrical_preview", None)
         report["errors"].append(f"{type(exc).__name__} {exc}" if str(exc) else "操作中断或输入结束")
+        reason = "本批异常，检查错误记录"
+        if hp and args.set_bus:
+            if isinstance(exc, HPScanError):
+                reason = str(exc)
+            elif isinstance(exc, (InterruptedError, KeyboardInterrupt)):
+                reason = "操作已停止，请确认仪表空闲"
+            elif report.get("hp_stage") in ("connect", "setup"):
+                reason = "仪表连接或 BUS 预检失败，未触发"
+            elif report.get("hp_stage") in ("sending", "waiting"):
+                reason = "触发或接收中断，未确认新扫描"
         for p in pieces.values():
-            p.decide("HOLD", "本批异常，检查错误记录")
+            p.decide("HOLD", reason)
     report.update(elapsed_ms=_ms(start), slots=[asdict(p) for p in pieces.values()])
     result = result_for(frame, {"slots": [asdict(p) for p in active.values()]})
     ng = [p for p in active.values() if p.status == "NG"]

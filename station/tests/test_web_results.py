@@ -37,6 +37,18 @@ class FieldTests(unittest.TestCase):
         path.write_text(json.dumps(data), encoding="utf-8")
         return path
 
+    def test_cmp_setup_failure_identifies_error_without_private_trace(self):
+        self.report(1, "rf", [dict(slot=1, status="HOLD", reason="本批未完成，请核实接线和设备状态"),
+                              dict(slot=2, status="HOLD", reason="已有结果待核")],
+                    rf_error={"reason": 'CMP180 SCPI 异常，-109,"Missing parameter;private/path"'})
+        run, = field_history(self.root, 1)["runs"]
+        failed, other = run["slots"]
+        self.assertIn("CMP180", failed["reason"])
+        self.assertIn("-109", failed["reason"])
+        self.assertIn("缺少参数", failed["reason"])
+        self.assertNotIn("private", str(run))
+        self.assertEqual(other["reason"], "已有结果待核")
+
     def test_voltage_combined_rf_and_probe_reports(self):
         self.report(1, "probe", [], 1)
         self.report(1, "rf", [dict(slot=4, status="HOLD", rf_state="RUN_PASS")], 2)

@@ -1,0 +1,12 @@
+/* ---- m1_line.html only ---- */
+#printEnable,#verify_notify{accent-color:var(--k)}
+#printPanel{padding:0 0 16px;margin-bottom:16px;border-bottom:1px solid var(--g420)}
+#printPanel.blocked{border:1px solid var(--warn);background:var(--warnbg);padding:12px 16px}
+#liveTable td:nth-child(5),#liveTable th:nth-child(5){border-left:0}
+#liveTable td:nth-child(8),#liveTable th:nth-child(8){border-left:0}
+#verifyData{background:var(--g50);border-block:0;border-radius:8px}
+#notifyGuide{border-left:4px solid var(--g536);background:var(--g50)}
+.ports div{border:0;border-bottom:1px solid var(--g420);border-radius:0;background:transparent;padding:8px 0}
+.ports b{color:var(--g900)}
+
+@notes{ #liveView .foot>p:not([id]), #verifyForm>h3+p, #historyView p.foot, #configView>section>.spread+p, #savedPrinter+p, #notifyGuide p~p }
