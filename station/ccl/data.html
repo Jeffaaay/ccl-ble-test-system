@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>测试数据 · CCL</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#132f41;--muted:#536c7d;--line:#d6e2e8;--green:#006b5a;--red:#a62536;--amber:#815008;--tint:#e6f6f0}
+body{margin:0;background:#f0f4f6;color:var(--ink);font:15px/1.45 "Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+[hidden]{display:none!important}h1,h2,h3,p,dl,dd{margin:0}h1{font-size:19px}h2{font-size:17px}h3{font-size:15px}
+small,p,.sub,dt{color:var(--muted);font-size:13px}p,td,small,dd,.wrap{overflow-wrap:anywhere}
+header{background:#122c40;color:white}
+.bar,main{max-width:1640px;margin:auto;padding:0 clamp(14px,2.3vw,42px)}
+main{padding-bottom:28px}
+.row,.spread,.bar,nav,.brand,.actions{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.spread,.bar{justify-content:space-between}.bar{min-height:56px;padding-block:10px}
+.brand b{color:#75e1c8;letter-spacing:.12em;font-size:19px;padding-right:12px;border-right:1px solid #456071}
+#version{font:13px Consolas,monospace;color:#b3c9d5}nav{gap:20px}a{color:var(--green);text-decoration:none}nav a{color:#d0f6ee;font-size:14px}
+a:hover{text-decoration:underline}button,input,select,.button{font:inherit;border:1px solid #b3c6d0;border-radius:7px;background:white;color:inherit;padding:8px 13px;min-width:0}
+button,.button{display:inline-flex;align-items:center;justify-content:center;font-size:14px;font-weight:600;cursor:pointer;min-height:38px}
+button:disabled{opacity:.5;cursor:default}button:hover:not(:disabled),.button:hover{border-color:var(--green);background:#f0faf7;text-decoration:none}
+.compact{min-height:32px;padding:4px 10px;font-size:13px}
+:focus-visible{outline:3px solid #53baa9;outline-offset:2px}
+label{font-size:14px;font-weight:500}
+.tabs{border-bottom:1px solid #ccdbe2;margin-bottom:14px;gap:4px}
+.tabs button{color:var(--muted);background:none;border:none;padding:14px 15px 11px;border-bottom:3px solid transparent;border-radius:0;font-size:15px}
+.tabs button[aria-current=page]{color:var(--green);border-bottom-color:var(--green)}
+.box{border:1px solid var(--line);border-radius:11px;background:white;min-width:0;box-shadow:0 1px 2px #112c4005}
+.feedback{padding:10px 15px;border-radius:7px;margin:0 0 10px;font-size:14px;overflow-wrap:anywhere}
+#error,.FAIL,.MISMATCH{background:#ffedef;color:var(--red)}.HOLD,.DONE,.CLEARED{background:#fff4db;color:var(--amber)}
+#notice,.PASS,.MATCH,.ACK{background:var(--tint);color:var(--green)}
+.feedback:empty{display:none}
+.stats{display:grid;grid-template-columns:1.2fr repeat(5,1fr);align-items:center;padding:12px 0;margin-bottom:12px}
+.stats>div{padding:0 18px;min-width:0}.stats dl{border-left:1px solid var(--line);padding:0 15px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.stats dd{font-weight:700;font-size:23px;line-height:1.25}.ok{color:var(--green)}.ng{color:var(--red)}.review{color:var(--amber)}
+.heading,.pad{padding:13px 16px}
+.pill{display:inline-block;border-radius:5px;font-size:13px;line-height:1.6;padding:2px 8px;font-weight:600;white-space:nowrap}
+.idle,.WAIT{background:#edf3f6;color:#476070}.BUSY{background:#e0effe;color:#185e96}
+.scroller{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px;text-align:left}
+th{font-weight:500;font-size:13px;color:var(--muted);background:#f5f8fa;white-space:nowrap}
+td,th{padding:7px 9px;border-top:1px solid #e2eaf0}
+td{vertical-align:top}tbody tr:hover{background:#f8fcfc}
+td:first-child,th:first-child{padding-left:15px}
+td.num{font-size:15px;font-weight:600}.num{text-align:right}
+.code{font:14px/1.35 Consolas,"Microsoft YaHei",monospace;word-break:break-all}
+td small{display:block;font:12px/1.35 "Segoe UI","Microsoft YaHei",sans-serif}
+.foot{padding:10px 16px;border-top:1px solid var(--line);color:var(--muted);font-size:13px}
+#where{padding:13px 16px;margin-bottom:12px;display:grid;gap:8px}
+#where .row{gap:8px 14px}#where .code{flex:1 1 320px;min-width:0}
+#find{padding:13px 16px;gap:10px 22px;border-bottom:1px solid var(--line)}
+#find input{width:auto;padding:6px 9px}#find form{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#days{padding:10px 16px;gap:6px;border-bottom:1px solid var(--line)}
+#days button{font-weight:500}#days button[aria-pressed=true]{border-color:var(--green);color:var(--green);background:#f0faf7}
+#status:not(:empty){padding:14px 16px}
+#pager{border-top:1px solid var(--line)}
+dialog{border:1px solid var(--line);border-radius:11px;padding:0;width:min(1100px,94vw);color:var(--ink)}
+dialog::backdrop{background:#122c4066}
+#waveBox{padding:10px 16px;min-height:120px}#waveBox img{display:block;width:100%;height:auto}
+@media(max-width:900px){.stats{grid-template-columns:repeat(3,1fr);gap:10px 0}}
+</style>
+<header><div class="bar">
+ <div class="brand"><b>CCL</b><h1>测试数据</h1><span id="version"></span></div>
+ <nav><a href="/home">首页</a><a href="/m1" id="lineLink" hidden>产线工作台</a></nav>
+</div></header>
+<main>
+ <div class="spread tabs"><div class="row" id="tabs"></div></div>
+ <div class="feedback" id="error" role="alert"></div>
+ <div class="feedback" id="notice" role="status"></div>
+ <section class="box" id="where" aria-label="数据保存位置">
+  <div class="row"><b>数据保存位置</b><span class="code" id="results"></span><button class="compact" data-open="results">打开文件夹</button></div>
+  <div class="row"><span class="sub">记录库和每日报表</span><span class="code" id="dbPath"></span><button class="compact" id="openDb">打开文件夹</button></div>
+  <div class="row"><span class="sub">原始记录和波形</span><span class="code" id="rawPath"></span><button class="compact" id="openRaw">打开文件夹</button></div>
+ </section>
+ <div class="box stats" id="today"></div>
+ <section class="box">
+  <div class="row" id="find">
+   <form id="byDay"><label for="day">日期</label><input type="date" id="day" required><button>查询</button><button type="button" id="todayBtn">今天</button></form>
+   <form id="byCycle"><label for="cycle">批号</label><input type="number" id="cycle" min="1" max="2147483647" step="1" required style="width:120px"><button>查询</button></form>
+   <form id="byKey"><label for="key" id="keyLabel">标签 ID</label><input type="text" id="key" autocomplete="off" required style="width:200px"><button>查询</button></form>
+   <a class="button" id="export" hidden download>导出当天 CSV</a>
+  </div>
+  <div class="row" id="days" aria-label="有记录的日期"></div>
+  <p id="status" role="status"></p>
+  <div class="scroller"><table id="table" hidden><thead id="head"></thead><tbody id="rows"></tbody></table></div>
+  <div class="pad spread" id="pager" hidden><span id="range" class="sub"></span>
+   <div class="actions"><button id="prev">上一页</button><button id="next">下一页</button></div>
+  </div>
+ </section>
+</main>
+<dialog id="wave" aria-labelledby="waveTitle">
+ <div class="heading spread"><h2 id="waveTitle">电压波形</h2>
+  <div class="actions"><button class="compact" id="openBatch">打开本批文件夹</button><button class="compact" id="closeWave">关闭</button></div></div>
+ <div id="waveBox"><p id="waveStatus" role="status"></p><img id="waveImg" alt="电压波形" hidden></div>
+</dialog>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const labels={PASS:'合格',FAIL:'不合格',HOLD:'待核',WAIT:'等待中',BUSY:'测量中',CLEARED:'已清空',MATCH:'一致',MISMATCH:'不一致'};
+let info=null,machine=0,last=null,shown=0;
+function el(parent,tag,text,cls=''){const item=document.createElement(tag);item.textContent=text??'';item.className=cls;parent.append(item);return item}
+function num(tr,n,digits){return el(tr,'td',Number.isFinite(n)?n.toFixed(digits):'—','num')}
+function badge(td,status,code){
+ if(!status){td.textContent='—';return}
+ const b=el(td,'span',(labels[status]||status)+(code==null?'':' · '+code),'pill '+(labels[status]?status:'idle'))
+}
+async function get(path){
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);
+ try{
+  const response=await fetch(path,{cache:'no-store',signal:controller.signal});
+  const result=await response.json();
+  if(!response.ok)throw new Error(result.error||'本机工作台请求失败');
+  return result
+ }finally{clearTimeout(timer)}
+}
+function fail(e){$('error').textContent=e.name==='AbortError'?'查询超时，请缩小范围后重试。':e.message}
+function current(){return info.machines.find(m=>m.machine===machine)}
+function stats(title,s){
+ const root=$('today');root.replaceChildren();const head=el(root,'div');el(head,'b',title);
+ if(!s){el(head,'small','没有记录').style.display='block';return}
+ const judged=s.passed+s.failed;
+ const values={...s,judged,rate:judged?(100*s.passed/judged).toFixed(1)+'%':'—'};
+ for(const [name,key,cls] of [['总数','total'],['合格','passed','ok'],['不合格','failed','ng'],['待核','hold','review'],['合格率','rate','ok']]){
+  const pair=el(root,'dl');el(pair,'dt',name);el(pair,'dd',values[key]??'—',cls||'')
+ }
+}
+function pick(n){
+ machine=n;last=null;const m=current();
+ for(const b of $('tabs').children){
+  if(Number(b.dataset.machine)===n)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')
+ }
+ $('dbPath').textContent=m.folder;$('rawPath').textContent=m.raw;
+ $('openDb').dataset.open=n===1?'m1':'m2';$('openRaw').dataset.open=n===1?'raw1':'raw23';
+ $('byCycle').hidden=n!==1;$('keyLabel').textContent=n===1?'标签 ID':'二维码';
+ $('key').placeholder=n===1?'至少 4 位':'至少 3 个字符';
+ stats('今日 · '+info.today,m.today);
+ const days=$('days');days.replaceChildren();
+ if(!m.exists)el(days,'span','本机还没有这台设备的记录。','sub');
+ if(m.error)el(days,'span',m.error,'sub');
+ for(const d of m.days.slice(0,31)){
+  const b=el(days,'button',d.day.slice(5)+' · '+(d.passed+d.failed+d.hold),'compact');
+  b.type='button';b.dataset.day=d.day;b.title=d.day+'　合格 '+d.passed+' · 不合格 '+d.failed+' · 待核 '+d.hold;
+  b.onclick=()=>{$('day').value=d.day;load({day:d.day,page:1})}
+ }
+ $('table').hidden=$('pager').hidden=$('export').hidden=true;$('status').textContent='';
+ if(m.exists&&!m.error){$('day').value=m.days[0]?.day||info.today;load({day:$('day').value,page:1})}
+}
+function head(){
+ const tr=document.createElement('tr');
+ const cols=machine===1?['时间 · 批号','槽位 · 射频口','标签 ID','电压 / V','表观 Ω','CH 37 / dBm','CH 38 / dBm','CH 39 / dBm','判定 / 码','原因','复核','波形']:
+  ['扫码时间','二维码 1','二维码 2','批号 · 槽位','检测时间','电压 / V','内阻 / mΩ','判定 / 码','原因'];
+ for(const c of cols)el(tr,'th',c,/V|Ω|dBm/.test(c)?'num':'');
+ $('head').replaceChildren(tr)
+}
+function rowM1(root,r){
+ const tr=el(root,'tr'),when=el(tr,'td',(r.started||'').slice(0,19).replace('T',' '));
+ el(when,'small','第 '+r.cycle+' 批');when.title=r.trigger_id||'';
+ const slot=el(tr,'td',r.slot+' · '+(r.port||'—'));if(r.channel)el(slot,'small','JS 通道 '+r.channel);
+ el(tr,'td',r.tag_id||'—','code');
+ num(tr,r.volts,4);
+ const ohm=num(tr,r.ohms,3);if(Number.isInteger(r.pulse_sets))el(ohm,'small',r.pulse_sets+' 组');
+ for(const ch of [37,38,39]){
+  const td=num(tr,r.power_dbm?.[ch],2),peak=r.peak_power_dbm?.[ch];
+  if(Number.isFinite(peak))el(td,'small','峰值 '+peak.toFixed(2))
+ }
+ badge(el(tr,'td'),r.status,r.code);
+ el(tr,'td',r.reason||'—','sub');
+ const check=el(tr,'td');
+ if(r.verify_state){badge(check,r.verify_state);if(r.reread)el(check,'small','重读 '+r.reread)}else el(check,'small','未复核');
+ const wave=el(tr,'td');
+ if(r.folder){
+  const b=el(wave,'button','查看','compact');b.type='button';
+  b.onclick=()=>showWave(r)
+ }else el(wave,'small','未保存')
+}
+function rowM2(root,r){
+ const tr=el(root,'tr');
+ el(tr,'td',(r.scanned_at||'').slice(0,19).replace('T',' '));
+ el(tr,'td',r.qr1||'—','code');el(tr,'td',r.qr2||'—','code');
+ const where=el(tr,'td',r.cycle==null?'—':'第 '+r.cycle+' 批 · 槽 '+r.slot);if(r.retest)el(where,'small','复测');
+ el(tr,'td',(r.measured_at||'').slice(11,19)||'—');
+ num(tr,r.volts,4);num(tr,r.mohm,3);
+ badge(el(tr,'td'),r.status,r.code);
+ el(tr,'td',r.reason||'—','sub')
+}
+async function load(query){
+ const mine=++shown;$('error').textContent='';$('status').textContent='查询中…';
+ try{
+  const result=await get('/data/m'+machine+'?'+new URLSearchParams(query));
+  if(mine!==shown)return;
+  last={query,result};head();
+  const root=$('rows');root.replaceChildren();
+  for(const r of result.rows)(machine===1?rowM1:rowM2)(root,r);
+  $('table').hidden=!result.rows.length;
+  $('status').textContent=result.missing?'本机还没有这台设备的记录。':result.rows.length?'':'没有符合条件的记录。';
+  if(result.limited)$('status').textContent='结果较多，只显示最近 '+result.rows.length+' 条。请加长查询内容。';
+  const byDay='day' in query;
+  $('pager').hidden=!byDay||result.pages<=1;
+  $('range').textContent=byDay?'第 '+result.page+' / '+result.pages+' 页':'';
+  $('prev').disabled=result.page<=1;$('next').disabled=result.page>=result.pages;
+  $('export').hidden=!byDay||!result.rows.length;
+  if(byDay){
+   $('export').href='/data/export?'+new URLSearchParams({machine,day:query.day});
+   stats(query.day===info.today?'今日 · '+query.day:query.day,result.total==null?null:result);
+  }
+  for(const b of $('days').querySelectorAll('button'))b.setAttribute('aria-pressed',String(byDay&&b.dataset.day===query.day))
+ }catch(e){if(mine===shown){$('status').textContent='';fail(e)}}
+}
+$('byDay').onsubmit=e=>{e.preventDefault();if($('day').value)load({day:$('day').value,page:1})};
+$('todayBtn').onclick=()=>{$('day').value=info.today;load({day:info.today,page:1})};
+$('byCycle').onsubmit=e=>{e.preventDefault();if($('cycle').value)load({cycle:$('cycle').value})};
+$('byKey').onsubmit=e=>{e.preventDefault();const v=$('key').value.trim();if(v)load(machine===1?{tag:v}:{qr:v})};
+$('prev').onclick=()=>{if(last?.query.day)load({day:last.query.day,page:last.result.page-1})};
+$('next').onclick=()=>{if(last?.query.day)load({day:last.query.day,page:last.result.page+1})};
+async function open(target,cycle){
+ $('error').textContent=$('notice').textContent='';
+ try{
+  const response=await fetch('/data/open',{method:'POST',cache:'no-store',
+   headers:{'Content-Type':'application/json','X-Panel':info.token},body:JSON.stringify(cycle?{target,cycle}:{target})});
+  const result=await response.json();
+  if(!response.ok)throw new Error(result.error||'未能打开文件夹');
+  $('notice').textContent=result.opened?'已在本机打开 '+result.path:'请在本机资源管理器打开 '+result.path
+ }catch(e){fail(e)}
+}
+document.addEventListener('click',e=>{const t=e.target.closest('[data-open]');if(t)open(t.dataset.open)});
+let waveRow=null;
+function showWave(r){
+ waveRow=r;$('waveTitle').textContent='电压波形 · 第 '+r.cycle+' 批 · 槽 '+r.slot+(r.tag_id?' · '+r.tag_id:'');
+ const img=$('waveImg');img.hidden=true;$('waveStatus').textContent='读取中…';
+ img.onload=()=>{img.hidden=false;$('waveStatus').textContent=''};
+ img.onerror=()=>{img.hidden=true;$('waveStatus').textContent='这一片没有保存电压波形。'};
+ img.src='/data/wave?'+new URLSearchParams({cycle:r.cycle,slot:r.slot});
+ $('wave').showModal()
+}
+$('closeWave').onclick=()=>$('wave').close();
+$('openBatch').onclick=()=>{if(waveRow)open('batch',waveRow.cycle)};
+(async()=>{
+ try{
+  info=await get('/data/overview');
+  $('version').textContent=info.version?'v'+info.version:'';$('results').textContent=info.results;
+  if(info.line){$('lineLink').hidden=false;$('lineLink').href=info.line}
+  for(const m of info.machines){
+   const b=el($('tabs'),'button',m.name);b.type='button';b.dataset.machine=m.machine;b.onclick=()=>pick(m.machine)
+  }
+  const wanted=info.machines.find(m=>m.machine===info.machine&&m.exists)||info.machines.find(m=>m.exists)||info.machines[0];
+  pick(wanted.machine)
+ }catch(e){fail(e)}
+})();
+</script>
+</html>

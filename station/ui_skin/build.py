@@ -25,6 +25,8 @@ PAGES = {
     'm2_line.html': ('m2', ['base', 'line', 'm2']),
     'field_console.html': ('records', ['base', 'records']),
     'console.html': ('console', ['base', 'console']),
+    'home.html': ('home', ['base', 'line', 'home']),
+    'data.html': ('data', ['base', 'line', 'data']),
 }
 
 TOKENS = '''html[data-ui="dads"]{

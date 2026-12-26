@@ -257,6 +257,9 @@ def dispatch(argv):
     if name == "desk":
         from ccl.desk import launch
         return launch(args, VERSION)
+    if name == "data-folder":
+        from ccl import station_home
+        return station_home.show(Path.cwd())
     if name in ("ui", "history", "panel"):
         return browser(name, args)
     if name == "followup":
@@ -279,9 +282,13 @@ def main():
         if stream is not None and not stream.isatty():
             stream.reconfigure(encoding="utf-8", errors="replace")
     try:
-        if len(sys.argv) == 1:
-            entry = sys.executable if getattr(sys, "frozen", False) else __file__
-            os.chdir(Path(entry).resolve().parent)
+        if getattr(sys, "frozen", False):
+            from ccl import station_home
+            if station_home.applies(sys.argv[1:]):
+                # Settings and records live in one fixed folder on this PC (ccl/station_home.py).
+                station_home.enter(Path(sys.executable).resolve().parent, require_home="--produce" in sys.argv[1:])
+        elif len(sys.argv) == 1:
+            os.chdir(Path(__file__).resolve().parent)
         return dispatch(sys.argv[1:])
     except SystemExit as exc:
         return exc.code

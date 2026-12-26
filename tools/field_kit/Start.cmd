@@ -29,6 +29,13 @@ goto check
 echo CCL - Manual start. Copy the local URL below to your browser.
 ".\CCL-Field.exe" desk --no-open
 goto check
+:produce
+echo CCL - Starting machine 1 production. Please keep this window open.
+".\CCL-Field.exe" desk --produce
+goto check
+:data
+".\CCL-Field.exe" data-folder
+goto check
 :menu
 ".\CCL-Field.exe"
 :check

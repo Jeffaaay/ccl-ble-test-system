@@ -6,8 +6,9 @@ from hashlib import sha256
 from ipaddress import IPv4Address
 import math
 import re
+import socket
 import threading
-from time import perf_counter
+from time import monotonic, perf_counter
 from uuid import uuid4
 
 from . import m1_inspection as inspection, m23_live, plc_tcp, verify_tcp
@@ -22,16 +23,24 @@ SLOTS = list(range(1, 9))
 PRINTER_DEFAULT = dict(printer_host="192.168.8.66", printer_port=TCP_PORT)
 # verify_rf: the RF port of the ninth path. verify_notify: also tell the PLC each re-check result.
 NINTH_DEFAULT = dict(verify_rf=inspection.VERIFY, verify_notify=False)
+# auto_production: once started, the workbench opens the service and authorises the PLC by itself.
+# auto_print: that authorisation also sends print jobs. Both stay off until enabled on this PC.
+AUTO_DEFAULT = dict(auto_production=False, auto_print=False)
 DEFAULT = dict(v_min=None, v_max=None, dbm_min=None, dbm_max=None, voltage_mode="",
                host="127.0.0.1", port=8766, verify_port=8767, order=SLOTS, plc_protocol="tcp", plc_ip="",
-               verify_protocol="tcp", verify_ip="", **NINTH_DEFAULT, **PRINTER_DEFAULT)
+               verify_protocol="tcp", verify_ip="", **NINTH_DEFAULT, **PRINTER_DEFAULT, **AUTO_DEFAULT)
+AUTO_PAUSED = "已在本机暂停自动生产"
+AUTO_RETRY_S = 3.0
+# While waiting for the PLC the CMP180 is only checked for reachability, and not more often than this.
+INSTRUMENT_RECHECK_S = 30.0
 
 
 def validate_config(config, *, required=True):
     if isinstance(config, dict):
         # Files and pages older than v0.4.20 carry no ninth-path settings: RF2.4, no PLC notice.
+        # Files and pages older than v0.4.21 carry no automatic-production settings: both off.
         config = dict(plc_protocol="ws", plc_ip="", verify_protocol="ws", verify_ip="",
-                      **NINTH_DEFAULT, **PRINTER_DEFAULT) | config
+                      **NINTH_DEFAULT, **PRINTER_DEFAULT, **AUTO_DEFAULT) | config
     if not isinstance(config, dict) or config.keys() != DEFAULT.keys():
         raise ValueError("请填写完整的一号机参数")
     plc_tcp.validate_plc(config)
@@ -39,6 +48,10 @@ def validate_config(config, *, required=True):
     inspection.verify_port(config["verify_rf"])
     if type(config["verify_notify"]) is not bool:
         raise ValueError("请选择复核结果是否通知 PLC")
+    if type(config["auto_production"]) is not bool or type(config["auto_print"]) is not bool:
+        raise ValueError("请选择是否启用自动生产")
+    if config["auto_print"] and not config["auto_production"]:
+        raise ValueError("自动发送喷码数据须先启用自动生产")
     host = config["host"]
     try:
         addr = IPv4Address(host if isinstance(host, str) else "")
@@ -148,6 +161,15 @@ def verification_reply(record):
     return dict(ok=True, **reply)
 
 
+def reachable(host, port, timeout=1.0):
+    """True when a TCP connection to the instrument opens. Nothing is sent."""
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except (OSError, ValueError, TypeError, OverflowError):
+        return False
+
+
 class Line:
     def __init__(self, desk):
         self.desk = desk
@@ -157,6 +179,7 @@ class Line:
         self.config = validate_config(saved, required=False) if raw else DEFAULT.copy()
         self.printer_saved = PRINTER_DEFAULT.keys() <= saved.keys()
         self.digest = sha256(raw).digest()
+        self.saved_order = self.config["order"] if raw else None
         self.config["order"] = channel_order(desk.panel.cfg)
         self.stamp = uuid4().hex
         self.store = Store(desk.results / "Machine1_Inspection", deferred=True)
@@ -168,7 +191,16 @@ class Line:
         self.armed = False
         self.armed_at = 0.0
         self.plc_session = ""
+        self.auto_connection = ""
         self.message = "待机，未授权触发"
+        # Automatic production. auto: running in this session. auto_hold: latched reason it stopped
+        # (operator or fault). auto_fatal: only a restart clears it. auto_note: what it waits for now.
+        self.auto = False
+        self.auto_hold = self.auto_note = ""
+        self.auto_fatal = False
+        self.auto_retry_at = 0.0
+        self.probe = reachable
+        self.instrument = dict(ok=None, checked_at=0.0)
         batch = self.store.active()
         if batch and batch["state"] == "BUSY":
             if batch["config"].get("print_enabled") and all(r["status"] in ("PASS","FAIL") for r in batch["rows"]):
@@ -186,19 +218,110 @@ class Line:
         self.exit = threading.Event()
         self.publisher = threading.Thread(target=self._publish, daemon=True, name="M1-CSV")
         self.publisher.start()
+        self.pilot = threading.Thread(target=self._pilot, daemon=True, name="M1-auto")
+        self.pilot.start()
 
     def _publish(self):
         while not self.exit.wait(2):
             self.store.flush()
 
+    def _pilot(self):
+        while not self.exit.wait(.25):
+            try:
+                self.autopilot()
+            except Exception as exc:
+                print(f"M1 自动生产检查异常 {exc}", flush=True)
+
     def shutdown(self):
         self.exit.set()
         self.publisher.join()
+        # The pilot never waits for the operation lock, so this cannot block behind a caller holding it.
+        self.pilot.join()
         self.store.flush()
+
+    def _auto_stop(self, reason=AUTO_PAUSED, fatal=False):
+        if self.auto:
+            self.auto_hold = self.auto_hold or reason
+        self.auto_fatal = self.auto_fatal or fatal
+
+    def autopilot(self):
+        """One step of automatic production.
+
+        Opens the service, then authorises the PLC, through the same checks as the two buttons.
+        It never authorises while a batch is unfinished or unconfirmed, never clears a hold, and
+        does nothing once stopped on this PC or by a fault.
+        """
+        d = self.desk
+        if not self.auto or not d.operation_lock.acquire(blocking=False):
+            return
+        try:
+            if d.closing or d.line is not self or d.mode != "combined":
+                return
+            if not self.config["auto_production"]:
+                self.auto, self.auto_note = False, ""
+                return
+            if self.auto_hold or self.worker or d.panel.busy or (d.job and d.job.busy):
+                return
+            if self.armed:
+                self._network()
+                if self.armed:
+                    self.auto_note = ""
+                    return
+            now = monotonic()
+            if now < self.auto_retry_at:
+                return
+            try:
+                self._auto_step(now)
+            except ValueError as exc:
+                self.auto_note, self.auto_retry_at = str(exc), now + AUTO_RETRY_S
+            except (TypeError, KeyError, OSError, OverflowError):
+                self.auto_note, self.auto_retry_at = "请核对设备与本机参数", now + AUTO_RETRY_S
+        finally:
+            d.operation_lock.release()
+
+    def _auto_step(self, now):
+        self._ready()
+        self._printer_ready()
+        cfg = self.desk.panel.cfg
+        if not self.instrument["ok"] or now - self.instrument["checked_at"] >= INSTRUMENT_RECHECK_S:
+            self.instrument = dict(ok=bool(self.probe(cfg["cmp_ip"], cfg["cmp_port"])), checked_at=now)
+        if not self.instrument["ok"]:
+            raise ValueError(f"CMP180 {cfg['cmp_ip']}:{cfg['cmp_port']} 连不上，请检查仪器电源和网线")
+        if self.gateway is None:
+            self.listen()
+        network = self._network()
+        if not network["running"]:
+            self.close()
+            raise ValueError("监听已中断，请核对本机网卡和端口")
+        pending = self.store.active()
+        if pending:
+            # A result the PLC has not confirmed, or a batch on hold: a person checks the parts first.
+            raise ValueError(f"第 {pending['cycle']} 批尚未确认。请核对原件未移动，在本机授权或复位后继续")
+        if not (network["plc"] and network["connection"]):
+            self.auto_note = ""
+            self.message = "自动生产：服务已开启，等待 PLC 连接"
+            return
+        enable = self.config["auto_print"]
+        if enable and not self.printer_saved:
+            raise ValueError("自动发送喷码数据需已保存喷码机地址")
+        session = plc_tcp.authorization(self.config, dict(session=network["session"]), network, None)
+        self._grant(session, network, enable)
+        self.auto_connection = network["connection"]
+        self.auto_note = ""
+        self.message = "自动生产：已授权，等待 PLC 信号" + ("，新批次发送喷码数据" if enable else "")
+
+    def _grant(self, session, network, enable):
+        self.plc_session = session
+        self.print_session = network["connection"] if enable else ""
+        self.print_stop.clear()
+        self.armed_at = perf_counter()
+        self.armed = True
+        self.stamp = uuid4().hex
 
     def _disarm(self):
         self.print_stop.set()
         self.print_session = ""
+        self.auto_connection = ""
         self.armed = False
 
     def _current(self):
@@ -211,8 +334,9 @@ class Line:
     def _ready(self):
         self._current()
         validate_config(self.config)
-        if self.config["order"] != channel_order(self.desk.panel.cfg):
-            raise ValueError("接线表有变化，请重新核对一号机设置")
+        if (self.config["order"] != channel_order(self.desk.panel.cfg)
+                or self.config["auto_production"] and self.saved_order != self.config["order"]):
+            raise ValueError("接线表有变化，请核对并重新保存一号机「参数与接口」")
         inspection.verify_port(self.config["verify_rf"], self.desk.panel.cfg)
         return inspection.validate(self.desk.panel.cfg, self.config)
 
@@ -222,6 +346,7 @@ class Line:
         running = bool(a.get("running") and (not self.checker or b.get("running")))
         connection = a.get("session") or a.get("plc_connection", "")
         if (not running or self.plc_session != a.get("session", "")
+                or self.auto_connection and connection != self.auto_connection
                 or self.print_session and connection != self.print_session):
             if self.armed and (self.plc_session or self.print_session):
                 self.message = "PLC 连接已中断或更换，请核对后重新授权"
@@ -252,7 +377,11 @@ class Line:
                     printer_saved=self.printer_saved,
                     message=self.message, latest=self.store.latest(), pending=self.store.active(),
                     stats=self.store.stats(today), verification=self.store.last_verification(),
-                    verify_ports=inspection.VERIFY_PORTS)
+                    verify_ports=inspection.VERIFY_PORTS,
+                    auto=dict(enabled=self.config["auto_production"], active=self.auto, hold=self.auto_hold,
+                              fatal=self.auto_fatal, note=self.auto_note, print=self.config["auto_print"],
+                              launched=bool(getattr(self.desk, "produce", False)),
+                              instrument=self.instrument["ok"]))
 
     def close(self):
         self._disarm()
@@ -294,16 +423,19 @@ class Line:
     def action(self, name, data):
         if data.get("confirmed") is not True:
             raise ValueError("请在本机确认操作")
-        if name == "disarm":
+        if name in ("disarm", "auto_stop"):
             self._disarm()
+            self._auto_stop()
             self.stamp = uuid4().hex
-            self.message = "已撤销后续触发授权"
+            self.message = (AUTO_PAUSED + "，已撤销后续触发授权" if self.auto
+                            else "已撤销后续触发授权")
             return
         if self.worker or self.desk.panel.busy:
             raise ValueError("仪器忙，请等待本次结束")
         if name == "close":
             self.close()
-            self.message = "接口已关闭"
+            self._auto_stop()
+            self.message = AUTO_PAUSED + "，接口已关闭" if self.auto else "接口已关闭"
             return
         if name == "reset":
             if self.armed:
@@ -330,10 +462,21 @@ class Line:
             tmp.write_bytes(raw)
             tmp.replace(self.path)
             self.config, self.digest, self.stamp = config, sha256(raw).digest(), uuid4().hex
+            self.saved_order = config["order"]
             self.printer_saved = True
             self.message = "已保存八片共用的判定参数"
         elif name == "listen":
             self.listen()
+        elif name == "auto_start":
+            if not self.config["auto_production"]:
+                raise ValueError("请先在「参数与接口」启用自动生产并保存")
+            if self.auto_fatal:
+                raise ValueError("记录存储异常后须退出并重启工作台，核对后再启动自动生产")
+            self._ready()
+            self._printer_ready()
+            self.auto, self.auto_hold, self.auto_note, self.auto_retry_at = True, "", "", 0.0
+            self.stamp = uuid4().hex
+            self.message = "自动生产已启动，正在检查设备与接口"
         elif name == "arm":
             self._ready()
             self._printer_ready()
@@ -349,12 +492,7 @@ class Line:
                 self._confirm_printer(data)
                 if not network["plc"] or not network["connection"] or data.get("printer_connection") != network["connection"]:
                     raise ValueError("启用喷码前请核对当前 PLC 连接")
-            self.plc_session = session
-            self.print_session = network["connection"] if enable else ""
-            self.print_stop.clear()
-            self.armed_at = perf_counter()
-            self.armed = True
-            self.stamp = uuid4().hex
+            self._grant(session, network, enable)
             self.message = (f"已授权八路检测和独立 {self.config['verify_rf']} 复核" if self.checker
                             else "已授权八路检测，复核端未启用")
             if enable:
@@ -489,6 +627,7 @@ class Line:
         except RuntimeError:
             self.worker = None
             self._disarm()
+            self._auto_stop("未能启动采集线程，自动生产已停止")
             raise
         return worker
 
@@ -565,6 +704,7 @@ class Line:
             except Exception as exc:
                 self._disarm()
                 self.message = "批次存储异常，请停止并重启工作台核对"
+                self._auto_stop(self.message, fatal=True)
                 print(f"M1 {cycle} 存储失败 {exc}", flush=True)
             finally:
                 self.worker = None
@@ -642,6 +782,7 @@ class Line:
             except Exception as exc:
                 self.message = "复核存储失败，请先核对实物与存储"
                 self._disarm()
+                self._auto_stop(self.message, fatal=True)
                 print(f"M1 {port} 存储失败 {exc}", flush=True)
             finally:
                 self.worker = None

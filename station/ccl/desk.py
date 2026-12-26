@@ -15,7 +15,7 @@ from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs
 import webbrowser
 
-from . import cmp180_live, diagnostic, m1_live, m23_live
+from . import cmp180_live, data_center, diagnostic, m1_live, m23_live
 from .cmp180_routing import ID_ONLY, routing_options
 from .live_panel import LiveHandler, Panel
 from .web import FieldConsole
@@ -201,9 +201,13 @@ class Empty:
 
 
 class Desk(FieldConsole):
-    def __init__(self, base, version, port=0):
+    def __init__(self, base, version, port=0, produce=False):
         self.base = Path(base).resolve()
         self.version = version
+        # produce: started from the production entry. Machine 1 then runs the combined test with the
+        # saved settings and, when enabled there, opens the service and authorises the PLC by itself.
+        self.produce = bool(produce)
+        self.produce_note = ""
         self.operation_lock = threading.Lock()
         self.line = None
         self.panel, self.mode, self.job = Empty(), "identify", None
@@ -222,7 +226,19 @@ class Desk(FieldConsole):
                 self.notice = "请重新核对上次设置。" + str(e)
                 if not isinstance(self.mode, str) or self.mode not in MODES:
                     self.mode = "identify"
+        if self.produce and (self.mode != "combined" or isinstance(self.panel, Empty)):
+            try:
+                panel = build_panel(self.base, "combined", persistent=True)
+                self.panel.release_usb()
+                self.panel, self.mode, self.radio_mode, self.notice = panel, "combined", "rf", ""
+            except (OSError, ValueError, KeyError, TypeError, OverflowError) as e:
+                self.produce_note = "请先在工程设置保存一号机「蓝牙与电压联测」。" + (str(e) if isinstance(e, ValueError) else "")
         super().__init__(self.base / "Results", port, handler=DeskHandler)
+        if self.produce and not self.produce_note:
+            try:
+                self.inspection().auto = True
+            except (OSError, ValueError, KeyError, TypeError, OverflowError) as e:
+                self.produce_note = "一号机产线工作台未能打开。" + (str(e) if isinstance(e, (ValueError, OSError)) else "")
 
     def server_close(self):
         with self.operation_lock:
@@ -261,6 +277,24 @@ class Desk(FieldConsole):
             from .m1_line import Line
             self.line = Line(self)
         return self.line
+
+    def home(self):
+        """What the landing page shows: which station this is and where production stands."""
+        machine = MODES.get(self.mode) if not isinstance(self.panel, Empty) else None
+        out = dict(version=self.version, mode=self.mode, machine=machine, token=self.panel.token,
+                   produce=self.produce, note=self.produce_note or self.notice,
+                   results=str(self.results), line=None)
+        line = self.line
+        if line is not None and not self.closing:
+            s = line.state()
+            gateway, pending = s["gateway"], s.get("pending")
+            out["line"] = dict(
+                machine=1 if self.mode == "combined" else 2, stamp=s["stamp"], armed=s["armed"], busy=s["busy"],
+                running=gateway["running"], plc=gateway["plc"], peer=gateway.get("peer", ""),
+                ready=s["ready"], message=s["message"], warning=s.get("warning", ""),
+                stats=s.get("stats"), auto=s.get("auto"),
+                pending=dict(cycle=pending["cycle"], state=pending["state"]) if pending else None)
+        return out
 
     def settings(self):
         result = dict(mode=self.mode, radio_mode=self.radio_mode, token=self.panel.token, stamp=revision(self.base),
@@ -386,7 +420,7 @@ class DeskHandler(LiveHandler):
         controls = Path(__file__).with_name("session.html").read_text("utf8")
         if name in ("setup", "live_panel"):
             controls += Path(__file__).with_name("usb_test.html").read_text("utf8")
-        if name not in ("m1_line", "m2_line"):
+        if name not in ("m1_line", "m2_line", "home", "data"):
             html = html.replace("</html>", controls + "</html>")
         return self.reply(html.encode(), html=True)
 
@@ -432,6 +466,13 @@ class DeskHandler(LiveHandler):
             return self.line_get(self.path[1:3])
         if self.path == "/diagnostics":
             return self.page("diagnostics")
+        if self.path == "/home":
+            return self.page("home")
+        if self.path == "/home/state":
+            with d.operation_lock:
+                return self.reply(d.home())
+        if self.path == "/data" or self.path.startswith("/data/"):
+            return data_center.get(self)
         if self.path == "/traffic":
             job = d.job
             if not job or not job.ready:
@@ -486,6 +527,8 @@ class DeskHandler(LiveHandler):
             line = d.inspection() if self.path.startswith("/m1/") else d.paired()
             line.action(self.path[4:], data)
             return self.reply(line.state())
+        if self.path == "/data/open":
+            return self.reply(data_center.open_folder(d, data))
         if d.line and d.line.worker:
             raise ValueError("产线工作台采集中，请等待结束")
         if d.line and d.line.gateway and self.path in ("/start", "/configure", "/diagnose", "/supplement",
@@ -529,8 +572,8 @@ class DeskHandler(LiveHandler):
         return super().action(data)
 
 
-def show_workbench(address, auto):
-    url = f"http://{address}/field"
+def show_workbench(address, auto, page="/field"):
+    url = f"http://{address}{page}"
     print(f"工作台地址  {url}", flush=True)
     if auto:
         try:
@@ -544,7 +587,7 @@ def show_workbench(address, auto):
 
 
 @contextmanager
-def instance(base, auto):
+def instance(base, auto, page="/field"):
     if os.name != "nt":
         yield None
         return
@@ -562,7 +605,9 @@ def instance(base, auto):
             if not auto:
                 raise ValueError(f"本目录已有工作台在运行。请使用原地址 http://{addr}/field") from None
             print("该目录已有工作台在运行，本次未启动新进程。请在网页上核对实际版本。", flush=True)
-            show_workbench(addr, auto)
+            if page != "/field":
+                print("产线入口未生效。请在原工作台点「退出」后再启动，或在网页上启动自动生产。", flush=True)
+            show_workbench(addr, auto, page)
             if sys.stdin is not None and sys.stdin.isatty():
                 try:
                     input("按回车关闭本提示，原工作台会继续运行。")
@@ -577,19 +622,24 @@ def launch(args, version):
     parser = argparse.ArgumentParser(prog="desk", allow_abbrev=False)
     parser.add_argument("--no-open", action="store_true")
     parser.add_argument("--port", type=int, default=0)
+    parser.add_argument("--produce", action="store_true", help="一号机产线入口：按已保存的设置进入自动生产")
+    parser.add_argument("--home", action="store_true", help="打开首页")
     options = parser.parse_args(args)
     base = Path.cwd()
-    with instance(base, not options.no_open) as lock:
+    page = "/home" if options.produce or options.home else "/field"
+    with instance(base, not options.no_open, page) as lock:
         if lock is False:
             return 0
-        with Desk(base, version, options.port) as d:
+        with Desk(base, version, options.port, produce=options.produce) as d:
             if lock:
                 lock.seek(0)
                 lock.truncate()
                 lock.write(b" " + d.address.encode())
                 lock.flush()
             print(f"CCL {version}   测试期间请保留此窗口。按 Ctrl+C 退出。", flush=True)
-            show_workbench(d.address, not options.no_open)
+            if options.produce:
+                print("一号机产线入口。" + (d.produce_note or "设置已加载，状态见网页。"), flush=True)
+            show_workbench(d.address, not options.no_open, page)
             try:
                 d.serve_forever()
             except KeyboardInterrupt:

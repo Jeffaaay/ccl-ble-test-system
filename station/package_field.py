@@ -81,12 +81,13 @@ def build():
                      "hp_codes","cmw_live","field_results","live_panel","web","station","simulator","m1_followup",
                      "desk","diagnostic","wire","plc","pulse_analysis","workflow","inkjet","inkjet_live","switch","transport",
                      "m1_store","m1_inspection","m1_rf_evidence","m1_line","m2_store","m2_socket","m2_line","plc_tcp","line_tcp",
-                     "scan_tcp","verify_tcp"]:
+                     "scan_tcp","verify_tcp","data_center","station_home"]:
             copyfile(ROOT/"ccl"/f"{name}.py",src/"ccl"/f"{name}.py")
         copyfile(ROOT/"field.py",src/"field.py")
         data = []
         for file in ["ccl/session.html","ccl/setup.html","ccl/usb_test.html","ccl/diagnostics.html","ccl/live_panel.html",
-                     "ccl/m1_line.html","ccl/m2_line.html","ccl/field_console.html","ccl/console.html","config/simulation.json"]:
+                     "ccl/m1_line.html","ccl/m2_line.html","ccl/field_console.html","ccl/console.html",
+                     "ccl/home.html","ccl/data.html","config/simulation.json"]:
             target = src/file
             target.parent.mkdir(exist_ok=True)
             copyfile(ROOT/file, target)

@@ -61,7 +61,8 @@ def build(folder=ROOT / "windows", target=ROOT / "dist" / (NAME + ".zip")):
             with ZipFile(application) as station:
                 size = station.getinfo(application.stem + "/_internal/base_library.zip").file_size
             launcher = (GUIDE / "Start.cmd").read_text("ascii").replace("@LIB_BYTES@", str(size)).replace("\n", "\r\n")
-            for name, action in (("启动测试", "web"), ("启动排查", "manual"), ("调试工具", "menu")):
+            for name, action in (("启动测试", "web"), ("启动排查", "manual"), ("调试工具", "menu"),
+                                 ("启动一号机产线", "produce"), ("打开测试数据", "data")):
                 add(name + ".cmd", launcher.replace('if "%~1"=="" goto web',
                                                   f'if "%~1"=="" goto {action}').encode("ascii"))
             for role in PATTERNS:

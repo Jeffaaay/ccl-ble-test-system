@@ -1,0 +1,10 @@
+/* ---- data.html : 测试数据 ---- */
+!!#uiSkinNotes{display:none}
+#where{border-bottom:1px solid var(--g420);padding:0 0 16px;margin-bottom:16px}
+#find,#days{padding-inline:0;border-bottom-color:var(--g420)}
+#days button{font-weight:400;border-color:var(--g600);color:var(--g900)}
+#days button[aria-pressed=true]{border-color:var(--k);color:#fff;background:var(--k)}
+.code{font-family:var(--mono);color:var(--g900)}
+.CLEARED{background:var(--warnbg);color:var(--warnd)}
+dialog{border:1px solid var(--g420);border-radius:8px}
+dialog .heading{padding-inline:16px}

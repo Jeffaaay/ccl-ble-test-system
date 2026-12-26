@@ -1,0 +1,17 @@
+/* ---- home.html : 首页 ---- */
+!!#uiSkinNotes{display:none}
+#station h2{font-size:24px}
+#entries .button,#entries button{border-radius:8px;min-height:92px;font-size:20px}
+#entries small{font-weight:400;opacity:1;color:inherit}
+#state{border:1px solid var(--g420);border-radius:8px;padding:16px 20px}
+.dot{border:0;padding:0;background:transparent;gap:10px;color:var(--g900)}
+.dot:before{display:block;background:var(--g420)}
+.on{background:transparent;color:var(--g900)}
+.on:before{background:var(--ok)}
+.off:before{background:var(--ng)}
+.wait:before{background:var(--ylbar)}
+#message{border-top:1px solid var(--g300);color:var(--g900)}
+#error,#warning{background:#fff;color:var(--g900);border:2px solid var(--ng);border-radius:0;box-shadow:inset 8px 0 0 var(--ng);padding:12px 16px 12px 24px;font-weight:700}
+#warning{border-color:var(--yl);box-shadow:inset 8px 0 0 var(--ylbar)}
+#where{border-top:1px solid var(--g420);padding:16px 0 0;margin-top:20px}
+.code{font-family:var(--mono);color:var(--g900)}

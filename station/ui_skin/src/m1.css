@@ -1,5 +1,6 @@
 /* ---- m1_line.html only ---- */
-#printEnable,#verify_notify{accent-color:var(--k)}
+#printEnable,#verify_notify,.check input{accent-color:var(--k)}
+#autoStatus{border-top:1px solid var(--g300)}
 #printPanel{padding:0 0 16px;margin-bottom:16px;border-bottom:1px solid var(--g420)}
 #printPanel.blocked{border:1px solid var(--warn);background:var(--warnbg);padding:12px 16px}
 #liveTable td:nth-child(5),#liveTable th:nth-child(5){border-left:0}
@@ -9,4 +10,4 @@
 .ports div{border:0;border-bottom:1px solid var(--g420);border-radius:0;background:transparent;padding:8px 0}
 .ports b{color:var(--g900)}
 
-@notes{ #liveView .foot>p:not([id]), #verifyForm>h3+p, #historyView p.foot, #configView>section>.spread+p, #savedPrinter+p, #notifyGuide p~p }
+@notes{ #liveView .foot>p:not([id]), #verifyForm>h3+p, #historyView p.foot, #configView>section>.spread+p, #savedPrinter+p, #notifyGuide p~p, #autoBox>p }

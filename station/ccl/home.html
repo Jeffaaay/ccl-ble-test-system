@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CCL 自动检测系统</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#132f41;--muted:#536c7d;--line:#d6e2e8;--green:#006b5a;--red:#a62536;--amber:#815008;--tint:#e6f6f0}
+body{margin:0;background:#f0f4f6;color:var(--ink);font:15px/1.45 "Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+[hidden]{display:none!important}h1,h2,p,dl,dd{margin:0}h1{font-size:19px}h2{font-size:17px}
+small,p,.sub,dt{color:var(--muted);font-size:13px}p,dd,.wrap{overflow-wrap:anywhere}
+header{background:#122c40;color:white}
+.bar,main{max-width:1100px;margin:auto;padding:0 clamp(14px,2.3vw,42px)}
+main{padding-bottom:28px}
+.row,.spread,.bar,.brand{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.spread,.bar{justify-content:space-between}.bar{min-height:56px;padding-block:10px}
+.brand b{color:#75e1c8;letter-spacing:.12em;font-size:19px;padding-right:12px;border-right:1px solid #456071}
+#version{font:13px Consolas,monospace;color:#b3c9d5}
+a{color:var(--green);text-decoration:none}a:hover{text-decoration:underline}
+button,.button{font:inherit;border:1px solid #b3c6d0;border-radius:7px;background:white;color:inherit;padding:8px 13px;min-width:0;
+ display:inline-flex;align-items:center;justify-content:center;font-size:14px;font-weight:600;cursor:pointer;min-height:38px}
+button:disabled{opacity:.5;cursor:default}button:hover:not(:disabled),.button:hover{border-color:var(--green);background:#f0faf7;text-decoration:none}
+.primary{color:white;background:var(--green);border-color:var(--green)}.primary:hover:not(:disabled){background:#005548}
+.danger{color:var(--red)}.danger:hover:not(:disabled){border-color:var(--red);background:#fff3f4}
+:focus-visible{outline:3px solid #53baa9;outline-offset:2px}
+.box{border:1px solid var(--line);border-radius:11px;background:white;min-width:0;box-shadow:0 1px 2px #112c4005}
+.feedback{padding:10px 15px;border-radius:7px;margin:14px 0 0;font-size:14px;overflow-wrap:anywhere}
+.feedback:empty{display:none}
+#error{background:#ffedef;color:var(--red)}#warning{background:#fff4db;color:var(--amber)}
+#station{margin:18px 0 12px}#station h2{font-size:21px}
+#entries{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:14px}
+#entries .button,#entries button{min-height:86px;font-size:19px;border-radius:11px;flex-direction:column;gap:2px}
+#entries small{font-weight:400;font-size:13px;color:inherit;opacity:.85}
+#state{padding:14px 18px;display:grid;gap:9px}
+.dot{display:flex;align-items:center;gap:8px;font-size:15px}
+.dot:before{content:"";flex:none;width:10px;height:10px;border-radius:50%;background:#8ca1ad}
+.on:before{background:#099676}.off:before{background:#c0392b}.wait:before{background:#c98b12}
+#message{border-top:1px solid var(--line);padding-top:9px;font-size:14px;color:var(--ink)}
+#message:empty{display:none}
+.stats{display:grid;grid-template-columns:1.3fr repeat(4,1fr);align-items:center;padding:12px 0;margin-top:12px}
+.stats>div{padding:0 18px;min-width:0}.stats dl{border-left:1px solid var(--line);padding:0 15px}
+.stats dd{font-weight:700;font-size:23px;line-height:1.25}.ok{color:var(--green)}.ng{color:var(--red)}.review{color:var(--amber)}
+#where{margin-top:12px;padding:12px 18px}
+.code{font:14px/1.35 Consolas,"Microsoft YaHei",monospace;word-break:break-all;color:var(--ink)}
+@media(max-width:640px){#entries{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,1fr);gap:10px 0}}
+</style>
+<header><div class="bar">
+ <div class="brand"><b>CCL</b><h1>自动检测系统</h1><span id="version"></span></div>
+</div></header>
+<main>
+ <div class="feedback" id="error" role="alert"></div>
+ <div class="feedback" id="warning" role="alert"></div>
+ <div class="spread" id="station"><h2 id="title">正在连接本机工作台…</h2><span class="sub" id="launched"></span></div>
+ <div id="entries">
+  <button class="primary" id="produce" disabled><span id="produceLabel">启动生产</span><small id="produceHint"></small></button>
+  <a class="button" id="data" href="/data">测试数据<small>查询 · 导出 · 打开文件夹</small></a>
+  <a class="button" href="/diagnostics">设备诊断<small>检查各仪器</small></a>
+  <a class="button" href="/setup">工程设置<small>接线 · 参数 · 手动试测</small></a>
+ </div>
+ <section class="box" id="state" aria-label="当前状态">
+  <span class="dot" id="plc">PLC 状态未知</span>
+  <span class="dot" id="instrument">仪器状态未知</span>
+  <span class="dot" id="production">生产状态未知</span>
+  <p id="message" role="status"></p>
+ </section>
+ <div class="box stats" id="today" hidden></div>
+ <section class="box" id="where"><p>数据保存位置</p><p class="code" id="results"></p></section>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+let state=null,busy=false;
+function el(parent,tag,text,cls=''){const item=document.createElement(tag);item.textContent=text??'';item.className=cls;parent.append(item);return item}
+function dot(id,kind,label){$(id).className='dot '+kind;$(id).textContent=label}
+async function get(){
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
+ try{
+  const response=await fetch('/home/state',{cache:'no-store',signal:controller.signal});
+  if(!response.ok)throw new Error('本机工作台请求失败');
+  return await response.json()
+ }finally{clearTimeout(timer)}
+}
+function production(l){
+ const a=l.auto||{};
+ if(a.fatal)return ['off','自动生产已停止 · '+a.hold];
+ if(l.busy)return ['on','测量中'];
+ if(l.pending)return ['wait','第 '+l.pending.cycle+' 批'+(l.armed?'已出结果，等待 PLC 确认':'尚未确认，需在产线工作台处理')];
+ if(l.armed)return ['on','等待 PLC 信号'];
+ if(a.active&&a.hold)return ['wait',a.hold];
+ if(a.active&&a.note)return ['wait',a.note];
+ if(a.active)return ['wait','正在准备'];
+ return ['','未授权触发']
+}
+function render(s){
+ state=s;$('error').textContent='';
+ $('version').textContent=s.version?'v'+s.version:'';
+ $('results').textContent=s.results;
+ $('warning').textContent=s.note||'';
+ const l=s.line,names={1:'一号机 · 蓝牙与电压',2:'二号机 · 电池电检',3:'三号机 · 成品射频'};
+ $('title').textContent=s.machine?names[s.machine]:'尚未完成设备设置';
+ $('launched').textContent=s.produce?'产线入口启动':'';
+ $('today').hidden=true;
+ if(!l){
+  dot('plc','','接口未开启');dot('instrument','','仪器未检查');dot('production','','产线工作台未打开');
+  $('message').textContent='';
+  $('produceLabel').textContent=s.machine===1||s.machine===2?'进入产线工作台':'启动生产';
+  $('produceHint').textContent=s.machine===1&&s.mode!=='combined'?'先在工程设置保存「蓝牙与电压联测」':s.machine?'':'先完成工程设置';
+  $('produce').disabled=busy;
+  return
+ }
+ const a=l.auto||{};
+ dot('plc',l.plc?'on':l.running?'wait':'',l.plc?'PLC 已连接'+(l.peer?' · '+l.peer:''):l.running?'接口已开启，等待 PLC 连接':'接口未开启');
+ if(l.machine===1)dot('instrument',a.instrument===true?'on':a.instrument===false?'off':'',a.instrument===true?'CMP180 可连接':a.instrument===false?'CMP180 连不上':'CMP180 未检查');
+ else dot('instrument','','仪器在产线工作台检查');
+ const [kind,label]=l.machine===1?production(l):[l.armed?'on':'',l.busy?'测量中':l.armed?'等待 PLC 信号':'未授权触发'];
+ dot('production',kind,label);
+ $('message').textContent=l.ready||l.warning||l.message||'';
+ const can=l.machine===1&&a.enabled&&(!a.active||a.hold)&&!a.fatal;
+ $('produceLabel').textContent=can?(a.active?'继续自动生产':'启动生产'):a.active?'查看生产':'进入产线工作台';
+ $('produceHint').textContent=can?'自动开启接口并等待 PLC':l.machine===1&&!a.enabled?'自动生产未启用':'';
+ $('produce').disabled=busy;
+ if(l.stats){
+  const root=$('today');root.replaceChildren();root.hidden=false;
+  const head=el(root,'div');el(head,'b','今日');
+  for(const [name,key,cls] of [['总数','total'],['合格','passed','ok'],['不合格','failed','ng'],['待核','hold','review']]){
+   const pair=el(root,'dl');el(pair,'dt',name);el(pair,'dd',l.stats[key]??'—',cls||'')
+  }
+ }
+}
+async function refresh(){
+ if(busy)return;
+ try{render(await get())}
+ catch(e){$('error').textContent='状态未更新，请核对本机工作台窗口是否仍在运行。'+e.message}
+}
+$('produce').onclick=async()=>{
+ if(!state||busy)return;
+ const l=state.line,a=l?.auto||{};
+ const page=state.machine===2?'/m2':state.machine===1&&state.mode==='combined'?'/m1':'/setup';
+ if(!(l&&l.machine===1&&a.enabled&&(!a.active||a.hold)&&!a.fatal)){location.href=page;return}
+ const review=['确认启动一号机自动生产？',
+  '程序将自行开启接口。PLC 连接后自动授权，收到信号即执行八路真实联测。'+(a.print?'新批次会发送喷码数据。':'不发送喷码数据。'),
+  '请确认实物、接线、限值已核对，切换板、JS320 和 CMP180 空闲并独占。',
+  '上批未确认、有待核项或喷码未核对时不会自动授权。'];
+ if(!confirm(review.join('\n')))return;
+ busy=true;$('produce').disabled=true;
+ try{
+  const response=await fetch('/m1/auto_start',{method:'POST',cache:'no-store',
+   headers:{'Content-Type':'application/json','X-Panel':state.token},body:JSON.stringify({confirmed:true,stamp:l.stamp})});
+  const result=await response.json();
+  if(!response.ok)throw new Error(result.error||'未能启动');
+  location.href='/m1'
+ }catch(e){$('error').textContent=e.message+' 请在产线工作台核对当前状态。'}
+ finally{busy=false;refresh()}
+};
+refresh();setInterval(refresh,2000);
+</script>
+</html>

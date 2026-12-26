@@ -1,6 +1,6 @@
 # 三号机开发交接 · 成品射频
 
-[三机进度](../STATUS.md) · [CMW100 配置与实测命令](../station/docs/CMW100.md) · [v0.4.20 发布包](https://github.com/Jeffaaay/ccl-ble-test-system/releases/tag/field-kit-v0.4.20)
+[三机进度](../STATUS.md) · [CMW100 配置与实测命令](../station/docs/CMW100.md) · [v0.4.21 发布包](https://github.com/Jeffaaay/ccl-ble-test-system/releases/tag/field-kit-v0.4.21)
 
 **第一个交付目标是核对单口读数。** 固定一片已知样品、一个射频口和一个广播频道，确认 CCL 与原测量软件选用相同的功率字段和补偿方式。取走样品后再测，确认不会沿用上一次的功率。
 

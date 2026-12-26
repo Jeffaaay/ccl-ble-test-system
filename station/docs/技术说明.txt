@@ -1,15 +1,21 @@
-CCL-Field v0.4.20    命令行与联测记录
+CCL-Field v0.4.21    命令行与联测记录
 
 主入口自动启动 desk 网页。设置保存在本机，workbench.local.json 记录工位与射频模式。
 诊断输出在 Results/diagnostics，不占生产批号。traffic.json 按事件记录收发原始字节、命令及耗时，exceptions.json 记录异常。JS320 采样保存为 NPY。
 
 在解压目录进入 PowerShell，可执行 .\CCL-Field.exe --help 和 .\CCL-Field.exe 各子命令 --help。
---self-test 只使用模拟数据。菜单入口按程序所在目录读写。命令行默认相对于当前工作目录读写。
+--self-test 只使用模拟数据。菜单入口使用下述本机数据目录。采集命令默认相对于当前工作目录读写。
 各批次输出到 Results 下，批号请使用正整数。采集员按《现场先看》操作。以下命令使用前也须核对相同的现场条件。
 
 一号机产线工作台使用独立的 m1-line.local.json。八路综合判定、PLC 接口及第九路复核见 docs/M1-WebSocket.md。
 新建配置的 PLC 端口 8766、第九路复核端口 8767 默认用普通 TCP 文本。PLC 源 IPv4 必填，复核源 IPv4 留空时不监听复核端口。
 m1-line.local.json 的 verify_rf 为第九路射频口，默认 RF2.4，可选首测未用的口。verify_notify 为真时复核结果同时通知 PLC，默认假。旧文件缺这两项时按默认值处理。
+m1-line.local.json 的 auto_production 为真时允许自动生产，auto_print 为真时自动授权同时发送喷码数据。两项默认假，旧文件缺少时按假处理。
+desk --produce 是一号机产线入口。它按已保存的设置进入 combined，建立产线工作台，并每 0.25 秒检查一次能否开启服务和授权。网页动作 auto_start、auto_stop 对应启动和暂停。
+自动授权与手动授权走同一组检查，且只在没有未结束或未确认批次时进行。状态见 /m1/state 的 auto 字段，首页摘要见 /home/state。
+启动自动生产前只对 CMP180 的地址做一次 TCP 连接测试，不发送指令。等待 PLC 期间每 30 秒复查一次，授权后不再复查。
+测试数据页 /data 只读。/data/m1 与 /data/m2 按 day、cycle、tag 或 qr 查询，/data/export 导出与工作台相同列的 CSV，/data/wave 返回已保存的波形图。每次查询各开只读连接，不占用批次锁。
+打包程序的设置和记录位置由 ccl/station_home.py 决定，默认 C:\CCL-Data\Station。只有 desk、ui、history、panel、data-folder 和菜单会切换到该位置，其余子命令沿用调用时的目录。从源码运行不受影响。
 复核端每次发一行 UTF-8，格式为复核号、首测批号、原位置、实扫二维码，如 V001,1,1,000000000001。也可传单行 JSON。
 仅在本机授权后受理普通 TCP 复核。每次等完整回复，只有复核号相同且状态为 MATCH 才通过。现场实际报文尚待核实。
 一、二号机各接口均可独立改选 WebSocket，PLC 还可用普通 TCP 二进制。升级保留旧设置，缺少协议字段的接口沿用 WebSocket。
