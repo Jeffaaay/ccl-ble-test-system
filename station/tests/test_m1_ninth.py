@@ -154,38 +154,32 @@ class NinthPathLine(TestCase):
         self.assertEqual((done["port"], done["state"], done["notify"]), ("RF2.5", "MATCH", False))
         self.assertIn("RF2.5", done["reason"])
 
-    def test_plc_hears_nothing_unless_switched_on(self):
+    def test_plc_hears_nothing_by_default(self):
         plc = self.first_batch()
         self.exchange(self.verify_socket(), REQUEST, MATCH)
         self.quiet(plc)
         self.assertNotIn("PLC", self.api("state")["message"])
 
-    def test_text_plc_gets_one_notice_per_recheck(self):
+    def test_legacy_notice_setting_never_writes_to_text_plc(self):
         self.config.update(verify_notify=True)
         plc = self.first_batch()
         verify = self.verify_socket()
         self.exchange(verify, REQUEST, MATCH)
-        self.expect(plc, b"V10")
-        self.assertIn("已通知 PLC", self.api("state")["message"])
-        self.assertIn("已通知复核结果", self.api("state")["gateway"]["tcp_note"])
+        self.quiet(plc)
         self.exchange(verify, REQUEST, MATCH)                         # same number again: a query, no new notice
         self.quiet(plc)
         self.exchange(verify, b"V002,1,2,000000000001\n", b"V002,MISMATCH\r\n")
-        self.expect(plc, b"V21")
+        self.quiet(plc)
         self.exchange(verify, b"V003,1,1,NA\r\n", b"V003,HOLD\r\n")
-        self.expect(plc, b"V12")
         self.quiet(plc)
         self.exchange(plc, b"1", tcp.TEXT)                            # the PLC conversation is intact
-        self.exchange(plc, b"ACK" + tcp.TEXT, b"ACK")
 
     def test_binary_plc_notice(self):
         self.config.update(verify_notify=True)
         self.listen("tcp_binary")
         plc = self.attach()
         self.exchange(plc, b"\x01", tcp.BINARY)
-        self.exchange(plc, b"ACK" + tcp.BINARY, b"ACK")
         self.exchange(self.verify_socket(), REQUEST, MATCH)
-        self.expect(plc, bytes([0x56, 1, 0]))
         self.quiet(plc)
 
     def test_websocket_plc_notice(self):
@@ -193,14 +187,10 @@ class NinthPathLine(TestCase):
         self.listen("ws", "")
         self.act("arm")
         plc = self.peer("plc")
-        result = self.send(plc, 1)
-        self.send(plc, dict(trigger_id=result["trigger_id"], ack=result["results"]))
+        self.send(plc, 1)
         self.exchange(self.verify_socket(), REQUEST, MATCH)
-        notice = json.loads(plc.recv(timeout=4))
-        self.assertEqual(set(notice), {"verify"})
-        for key, value in dict(ok=True, request_id="V001", cycle=1, slot=1, state="MATCH",
-                               tag_id="000000000001", qr="000000000001").items():
-            self.assertEqual(notice["verify"][key], value)
+        with self.assertRaises(TimeoutError):
+            plc.recv(timeout=.1)
 
     def test_no_notice_after_the_authorisation_was_withdrawn(self):
         self.config.update(verify_notify=True)
@@ -222,7 +212,7 @@ class NinthPathLine(TestCase):
             release.set()
         self.expect(verify, b"V001,LOCK\r\n")
         self.quiet(plc)
-        self.assertIn("未能通知 PLC", self.api("state")["message"])
+        self.assertNotIn("通知 PLC", self.api("state")["message"])
 
     def test_manual_recheck_never_reaches_the_plc(self):
         self.config.update(verify_notify=True)
@@ -237,14 +227,9 @@ class NinthPathLine(TestCase):
         self.assertNotIn("PLC", self.api("state")["message"])
 
 
-class Notice(TestCase):
-    def test_wire_format(self):
-        for state, code in (("MATCH", 0), ("MISMATCH", 1), ("HOLD", 2)):
-            record = dict(slot=8, state=state)
-            self.assertEqual(plc_tcp.verify_notice(record, False), f"V8{code}".encode())
-            self.assertEqual(plc_tcp.verify_notice(record, True), bytes([0x56, 8, code]))
-        for record in (dict(slot=0, state="MATCH"), dict(slot=9, state="MATCH"), dict(slot=True, state="MATCH")):
-            with self.assertRaises(ValueError):
-                plc_tcp.verify_notice(record, False)
-        with self.assertRaises(KeyError):
-            plc_tcp.verify_notice(dict(slot=1, state="BUSY"), False)
+class ResultFormat(TestCase):
+    def test_invalid_results_never_reach_plc(self):
+        for values in ([], [0]*7, [0]*9, [0]*7+[True], [0]*7+[2], [0]*7+[None]):
+            for binary in (False, True):
+                with self.assertRaises(ValueError):
+                    plc_tcp.result_bytes(dict(results=values), binary)

@@ -68,6 +68,13 @@ class TcpPairs(TestCase):
 
     def exchange(self, sock, message, expected):
         sock.sendall(message)
+        if expected is None:
+            self.assertFalse(select([sock], [], [], .15)[0], "Unexpected data or dropped connection")
+            deadline = monotonic() + 5
+            while self.get("state")["busy"] and monotonic() < deadline:
+                sleep(.02)
+            self.assertFalse(select([sock], [], [], .05)[0])
+            return
         data = bytearray()
         while len(data) < len(expected):
             block = sock.recv(len(expected) - len(data))
@@ -92,7 +99,7 @@ class TcpPairs(TestCase):
         self.assertEqual(state["latest"]["cycle"], 2)
         self.assertNotIn("等待 ACK", state["gateway"]["tcp_note"])
         self.assertEqual(self.hp.commands, paired.HP_COMMANDS * 2)
-        self.exchange(plc, b"1", b"ERR")
+        self.exchange(plc, b"1", None)
         self.assertEqual(self.hp.commands, paired.HP_COMMANDS * 2)
 
     def test_binary_next_trigger_does_not_replay_previous_result(self):
@@ -120,12 +127,11 @@ class TcpPairs(TestCase):
         self.action("arm", 400)
         plc = self.attach(arm=False)
         self.action("arm", 400, session="other")
-        self.exchange(plc, b"1", b"LOCK")
+        self.exchange(plc, b"1", None)
         self.assertEqual(self.get("state")["waiting"], 8)
         self.assertFalse(self.hp.commands)
         self.action("arm", session=self.state["gateway"]["session"])
         self.exchange(plc, b"1", TEXT)
-        self.exchange(plc, b"ACK" + TEXT, b"ACK")
         self.assertEqual(self.hp.commands, paired.HP_COMMANDS)
 
     def test_seven_products_wait_for_eighth_and_explicit_trigger(self):
@@ -133,13 +139,13 @@ class TcpPairs(TestCase):
         plc = self.attach()
         self.feed(scanner, 1, 8)
         self.feed(scanner, 1, 2)
-        self.exchange(plc, b"1", b"ERR")
+        self.exchange(plc, b"1", None)
         self.assertEqual(self.get("state")["waiting"], 7)
         self.assertFalse(self.hp.commands)
         self.feed(scanner, 8, 10)
         self.assertEqual(self.get("state")["waiting"], 9)
         self.assertFalse(self.hp.commands)
-        self.exchange(plc, b"1\r\n", TEXT)
+        self.exchange(plc, b"1", TEXT)
         self.quiet(plc)
         state = self.get("state")
         self.assertEqual(state["waiting"], 1)
@@ -147,63 +153,37 @@ class TcpPairs(TestCase):
         self.assertEqual(state["latest"]["state"], "ACK")
         rows = state["latest"]["rows"]
         self.assertEqual([(r["slot"], r["qr1"], r["mohm"]) for r in rows[:2]], [(1, "A2", 8), (2, "A1", 7)])
-        self.exchange(plc, b"ACK00000000", b"ERR")
+        self.exchange(plc, b"1", None)
         self.assertEqual(self.get("state")["latest"], state["latest"])
-        plc.sendall(b"AC")
-        self.quiet(plc)
-        self.exchange(plc, b"K" + TEXT, b"ACK")
-        self.exchange(plc, b"1", b"ERR")
         self.assertEqual(self.get("state")["latest"]["state"], "ACK")
         self.assertEqual(self.hp.commands, paired.HP_COMMANDS)
 
-    def test_fragmented_json_and_exact_ack_replay_do_not_consume_the_next_eight(self):
-        scanner = self.scanner(self.listen())
-        self.feed(scanner, 1, 17)
-        plc = self.attach()
-        for part in (b'{"trig', b'ger_id":"b1","trigger":1'):
-            plc.sendall(part)
-            self.quiet(plc)
-            self.assertFalse(self.hp.commands)
-        self.exchange(plc, b"}\x00", TEXT)
-        latest = self.get("state")["latest"]
-        self.assertEqual(latest["trigger_id"], "b1")
-        self.assertEqual(latest["state"], "ACK")
-        self.assertEqual(self.get("state")["waiting"], 8)
-        self.exchange(plc, ACK.replace(b"b1", b"b2"), b"ERR")
-        self.assertEqual(self.get("state")["latest"], latest)
-        plc.sendall(ACK[:23])
-        self.quiet(plc)
-        self.exchange(plc, ACK[23:] + b"\n", b"ACK")
-        self.hp.data = paired.scan(1)
-        self.exchange(plc, TRIGGER + b"\r\n", b"ACK")
-        self.assertEqual(self.get("state")["waiting"], 8)
-        self.assertEqual(self.hp.commands, paired.HP_COMMANDS)
-        self.exchange(plc, TRIGGER.replace(b"b1", b"b2"), b"11000000")
-        self.exchange(plc, b"ACK11000000", b"ACK")
-        self.assertEqual(self.hp.commands, paired.HP_COMMANDS * 2)
-        self.assertEqual(self.get("state")["waiting"], 0)
-
-    def test_json_without_id_is_complete_at_the_closing_brace(self):
+    def reject(self, payload):
         scanner = self.scanner(self.listen())
         self.feed(scanner)
         plc = self.attach()
-        self.exchange(plc, b'{"trigger":1}', TEXT)
-        self.exchange(plc, b'{"trigger":1}\x00', b"ERR")
-        self.assertEqual(self.hp.commands, paired.HP_COMMANDS)
+        try:
+            plc.sendall(payload)
+            self.assertEqual(plc.recv(1), b"")
+        except ConnectionError:
+            pass
+        self.await_connection(False)
+        self.assertFalse(self.state["armed"])
+        self.assertFalse(self.hp.commands)
+        self.assertEqual(self.state["waiting"], 8)
+        self.assertIsNone(self.state["latest"])
 
-    def test_failed_new_request_invalidates_previous_raw_ack(self):
-        scanner = self.scanner(self.listen())
-        self.feed(scanner)
-        plc = self.attach()
-        self.exchange(plc, TRIGGER, TEXT)
-        self.exchange(plc, b"ACK" + TEXT, b"ACK")
-        self.exchange(plc, b"ACK" + TEXT, b"ACK")
-        confirmed = self.get("state")["latest"]
-        self.exchange(plc, b'{"trigger_id":"b2","trigger":1}', b"ERR")
-        self.exchange(plc, b"ACK" + TEXT, b"ERR")
-        self.assertEqual(self.get("state")["latest"], confirmed)
-        self.assertEqual(self.hp.commands, paired.HP_COMMANDS)
+    def test_json_does_not_consume_scanned_pairs(self):
+        self.reject(TRIGGER)
 
+    def test_json_ack_does_not_consume_scanned_pairs(self):
+        self.reject(ACK)
+
+    def test_raw_ack_does_not_consume_scanned_pairs(self):
+        self.reject(b"ACK" + TEXT)
+
+    def test_concatenated_requests_do_not_consume_scanned_pairs(self):
+        self.reject(b"11")
     def test_write_failure_blocks_advance_and_requires_local_review(self):
         scanner = self.scanner(self.listen())
         self.feed(scanner, 1, 17)
@@ -225,7 +205,7 @@ class TcpPairs(TestCase):
         again = self.attach(arm=False)
         session = self.state["gateway"]["session"]
         self.action("arm", 400, session=session)
-        self.exchange(again, b"1", b"LOCK")
+        self.exchange(again, b"1", None)
         self.action("ack", trigger_id=key)
         self.action("arm", session=session)
         self.hp.data = paired.scan(1)
@@ -241,9 +221,9 @@ class TcpPairs(TestCase):
             self.action("disarm")
             line.deliver(gateway, reply, send)
         with patch.object(line.gateway, "_deliver", cancel):
-            self.exchange(plc, b"1", b"LOCK")
+            self.exchange(plc, b"1", None)
         self.assertEqual(self.get("state")["latest"]["state"], "DONE")
-        self.exchange(plc, b"1", b"LOCK")
+        self.exchange(plc, b"1", None)
         self.assertEqual(self.get("state")["waiting"], 8)
         self.assertEqual(self.hp.commands, paired.HP_COMMANDS)
 
@@ -252,16 +232,14 @@ class TcpPairs(TestCase):
         self.feed(scanner, 1, 17)
         plc = self.attach()
         with patch.object(self.desk.line.store, "ack", side_effect=OSError("write failed")):
-            self.exchange(plc, TRIGGER, TEXT)
+            self.exchange(plc, b"1", TEXT)
             self.quiet(plc)
             self.state = self.get("state")
         self.assertFalse(self.state["armed"])
         self.assertEqual(self.state["latest"]["state"], "DONE")
         self.assertEqual(self.state["waiting"], 8)
-        self.exchange(plc, b"ACK" + TEXT, b"LOCK")
-        self.exchange(plc, b"1", b"LOCK")
-        self.exchange(plc, b"ACK" + TEXT, b"ERR")
-        self.action("ack", trigger_id="b1")
+        self.exchange(plc, b"1", None)
+        self.action("ack", trigger_id=self.state["latest"]["trigger_id"])
         self.assertEqual(self.hp.commands, paired.HP_COMMANDS)
 
     def test_restart_cannot_reassign_pending_batch_to_changed_client_or_protocol(self):
@@ -269,7 +247,7 @@ class TcpPairs(TestCase):
         self.feed(scanner)
         plc = self.attach()
         line = self.desk.line
-        line.receive(line.gateway, "plc", json.loads(TRIGGER), session=line.plc_session, received=line.armed_at + 1)
+        line.receive(line.gateway, "plc", dict(trigger=1), session=line.plc_session, received=line.armed_at + 1)
         original = self.get("state")["latest"]
         self.assertEqual(original["state"], "DONE")
         plc.close()
@@ -292,14 +270,7 @@ class TcpPairs(TestCase):
         self.assertEqual(self.hp.commands, paired.HP_COMMANDS)
 
     def test_oversized_json_cannot_trigger_or_drop_a_pair(self):
-        scanner = self.scanner(self.listen())
-        self.feed(scanner)
-        plc = self.attach()
-        over = b"{" + b" " * (16385 - len(TRIGGER)) + TRIGGER[1:]
-        self.exchange(plc, over, b"ERR")
-        self.assertFalse(self.hp.commands)
-        self.assertEqual(self.get("state")["waiting"], 8)
-        self.assertIsNone(self.get("state")["latest"])
+        self.reject(b"{" + b" " * 16385 + TRIGGER[1:])
 
     def test_binary_result_completes_before_disconnect_without_ack(self):
         self.config["plc_protocol"] = "tcp_binary"
@@ -317,21 +288,20 @@ class TcpPairs(TestCase):
         session = self.state["gateway"]["session"]
         self.assertNotEqual(old, session)
         self.action("arm", 400, session=old)
-        self.exchange(again, b"\x01", b"LOCK")
+        self.exchange(again, b"\x01", None)
         self.action("arm", session=session)
-        self.exchange(again, b"\x01", b"ERR")
+        self.exchange(again, b"\x01", None)
         self.assertEqual(self.get("state")["latest"], original)
-        self.exchange(again, b"ACK" + BINARY, b"ERR")
         self.assertEqual(self.get("state")["latest"]["state"], "ACK")
         self.assertEqual(self.hp.commands, paired.HP_COMMANDS)
 
-    def test_one_missing_code_returns_one_at_mapped_slot_and_allows_plc_ack(self):
+    def test_one_missing_code_returns_one_at_mapped_slot_and_advances(self):
         self.config.update(r_min=0, r_max=10)
         scanner = self.scanner(self.listen())
         self.ask(scanner, scan_id="s1", qr1="NA", qr2="B1")
         self.feed(scanner, 2, 9)
         plc = self.attach()
-        self.exchange(plc, TRIGGER, b"01000000")
+        self.exchange(plc, b"1", b"01000000")
         current = self.get("state")
         self.assertTrue(current["armed"])
         self.assertEqual(current["stats"]["failed"], 1)
@@ -339,8 +309,7 @@ class TcpPairs(TestCase):
         row = current["latest"]["rows"][1]
         self.assertEqual([row[k] for k in ("slot", "qr1", "qr2", "status", "code")],
                          [2, "NA", "B1", "FAIL", 1])
-        self.exchange(plc, b"ACK01000000", b"ACK")
-        self.exchange(plc, TRIGGER, b"ACK")
+        self.exchange(plc, b"1", None)
         self.assertEqual(self.hp.commands, paired.HP_COMMANDS)
 
     def test_duplicate_channel_disarms_preserves_positions_and_allows_local_ack_only(self):
@@ -348,7 +317,7 @@ class TcpPairs(TestCase):
         self.feed(scanner)
         self.hp.data = paired.scan().replace(b",08", b",07")
         plc = self.attach()
-        self.exchange(plc, TRIGGER, b"HOLD")
+        self.exchange(plc, b"1", None)
         self.state = self.get("state")
         held = self.state["latest"]
         self.assertFalse(self.state["armed"])

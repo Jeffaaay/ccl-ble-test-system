@@ -1,4 +1,4 @@
 """CCL offline integration station."""
 
 __version__ = "0.1.0"
-FIELD_VERSION = "0.4.22"
+FIELD_VERSION = "0.4.23"

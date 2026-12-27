@@ -272,7 +272,7 @@ dialog .actions{justify-content:flex-end}dialog p{margin-top:7px}#scanError{colo
      <label>内阻下限（含）mΩ<input type="number" id="r_min" min="0" max="31000" step="any"></label>
      <label>内阻上限（不含）mΩ<input type="number" id="r_max" min="0" max="31000" step="any"></label>
     </div>
-    <p>缺码、重码、单路无效（测量失败、过量程、非正内阻或零电压）均判 NG（1）。收齐八路且读数全无效时回 11111111，重复全无效时仍回八个 1。请检查压合、仪表和接触。通信或报文结构异常、含有效读数的整批回包与上次完全相同时，整批 HOLD。</p>
+    <p>缺码、重码、单路无效（测量失败、过量程、非正内阻或零电压）均判 NG（1）。收齐八路且读数全无效时回 11111111，重复全无效时仍回八个 1。请检查压合、仪表和接触。通信或报文结构异常、含有效读数的整批回包与上次完全相同时，整批待核。</p>
     <div class="flow">
      <div class="spread"><h2>扫码顺序与槽位</h2><div class="actions"><button type="button" class="compact" id="forward">正序</button><button type="button" class="compact" id="reverse">倒序</button></div></div>
      <p>从第 1 组到第 8 组，依次选择对应的实际槽位。每个槽位只能使用一次。</p>
@@ -293,9 +293,8 @@ dialog .actions{justify-content:flex-end}dialog p{margin-top:7px}#scanError{colo
     <div id="tcpGuide" hidden>
      <p><b>仅限可信隔离网络。</b> PLC 主动连接 CCL，仅接受指定 IP 的一个连接，无令牌。断线重连后须重新授权。</p>
      <p id="tcpFormat"></p>
-     <p id="tcpJson">文本模式也可发 <code>{"trigger":1}</code> 或 <code>{"trigger_id":"b1","trigger":1}</code>。回包仍为 8 个字符。使用触发编号时，每批换新编号。</p>
-     <p>PLC 每批只触发一次。CCL 发完八位结果自动结束本批，PLC 无需回复。超时或未收齐结果时，停机核对，勿重复触发。</p>
-     <p>未授权时返回 LOCK，仅验证通信。收到 HOLD 时禁止放行。</p>
+      <p>每批只发一次，不加换行。收齐八位后无需回复。0 合格，1 不合格。</p>
+      <p>未授权、忙或待核时不回包。超时或未收齐八位须停机核对，禁止放行或重发。</p>
     </div>
     <div class="inputs">
      <label>扫码传输模式<select id="scan_protocol" required>
@@ -338,7 +337,7 @@ dialog .actions{justify-content:flex-end}dialog p{margin-top:7px}#scanError{colo
    <h3 id="scanTitle">扫码端</h3><div class="endpoint" id="scanUrl"></div>
    <p id="scanClient"></p><p class="endpoint" id="scanLine"></p>
    <h3 id="plcTitle">PLC 端</h3><div class="endpoint" id="plcUrl"></div><p id="plcClient"></p>
-   <p id="wsExample" class="endpoint">{"trigger_id":"b1","trigger":1}</p>
+   <p id="wsExample" class="endpoint">WebSocket 发文本 1，收八位 0/1。每批只发一次，超时停机核对，禁止重发。</p>
    <p id="authHelp"></p>
    <details id="credentials"><summary>本机查看连接令牌</summary>
     <p>每次开启服务生成新令牌。仅交给对应设备，勿放进截图或公开记录。</p>
@@ -346,7 +345,7 @@ dialog .actions{justify-content:flex-end}dialog p{margin-top:7px}#scanError{colo
    </details>
    <h3>内阻仪与通道</h3><p id="instrument"></p><p id="channels"></p>
    <h3>触发与复位</h3><p>仪表保持多路页，广播开启，八路 R-V。不要同时按面板触发。CCL 发完八位结果自动结束本批，PLC 无需回复。</p>
-   <p>遇到 HOLD 或回传异常，请停机，保留原件，核对批号、八个槽位和 PLC 收到的结果。需要人工复位时先撤销触发授权。</p>
+   <p>遇到待核 或回传异常，请停机，保留原件，核对批号、八个槽位和 PLC 收到的结果。需要人工复位时先撤销触发授权。</p>
   </section>
  </section>
 </main>
@@ -362,8 +361,8 @@ dialog .actions{justify-content:flex-end}dialog p{margin-top:7px}#scanError{colo
 <script>
 const $=id=>document.getElementById(id);
 const slots=[1,2,3,4,5,6,7,8], limits=['v_min','v_max','r_min','r_max'];
-const policy='缺码、重码、无效读数或越限均判 NG（1）。八行完整但读数全无效时回 11111111。通信或报文异常、含有效读数的整批重复回包仍 HOLD。';
-const retestPolicy='调试复测仅跳过历史重码。本批重码、缺码、读数无效、越限仍判 1，通信或报文异常仍 HOLD。';
+const policy='缺码、重码、无效读数或越限均判 NG（1）。八行完整但读数全无效时回 11111111。通信或报文异常、含有效读数的整批重复回包仍待核。';
+const retestPolicy='调试复测仅跳过历史重码。本批重码、缺码、读数无效、越限仍判 1，通信或报文异常仍待核。';
 const duplicateHint='无号整对重码也占一件并判 1，扫码枪每件只发一次。';
 const labels={PASS:'合格',FAIL:'不合格',HOLD:'待核',CLEARED:'已清队',WAIT:'排队中',BUSY:'测量中',DONE:'待核对',ACK:'已处理'};
 const protocols={ws:'WebSocket',tcp:'普通 TCP 文本',tcp_binary:'普通 TCP 二进制'};
@@ -486,7 +485,6 @@ function protocolFields(){
    (fmt==='csv'?'双码用英文逗号分隔，兼容中文逗号和逗号后的空格。':'双码按所选格式分隔。')+'双码可在开头加扫码编号。';
   $('scanExample').textContent=example(fmt)
  }
- $('tcpJson').hidden=protocol(c)!=='tcp';
  if(tcp){
   const result=protocol(c)==='tcp_binary'?'8 个字节，每字节 0x00 或 0x01':'8 个 ASCII 字符，每位为 0 或 1';
   $('tcpFormat').textContent='PLC 发送'+tcpTrigger(c)+'。授权后，CCL 按槽位 1–8 返回 '+result+'。'
@@ -636,11 +634,11 @@ function showInterfaces(s){
  $('tcpPeer').className=connected(s)?'ok wrap':'wrap';
  $('tcpNote').textContent='最近通信　'+(g.tcp_note||'暂无记录');
  let hint;
- if(s.latest?.state==='DONE'&&hasHold(s.latest))hint='本批 HOLD，禁止放行。请先核对八个位置。';
+ if(s.latest?.state==='DONE'&&hasHold(s.latest))hint='本批待核，禁止放行。请先核对八个位置。';
  else if(s.latest?.state==='DONE')hint='本批尚未结束。请保留原件，勿重复触发。';
  else if(s.armed)hint='每批只触发一次，收齐八位结果后无需回复。'+(s.auto?.active&&!s.auto.hold?'断线重连后，没有未结束批次时自动重新授权。':'断线重连后须重新授权。');
- else if(s.auto?.active&&!s.auto.hold)hint='自动生产运行中。PLC 连接后自动授权，此前收到的触发回 LOCK。';
- else hint='仅联调通信时保持未授权。PLC 发'+tcpTrigger(c)+'，收到 LOCK 表示通信正常。断线重连后须重新授权。';
+ else if(s.auto?.active&&!s.auto.hold)hint='自动生产运行中。PLC 连接后自动授权，授权前不回包。';
+ else hint='未授权时不回包。请在本机查看连接状态。断线重连后须重新授权。';
  $('tcpHint').textContent=hint
 }
 function render(s){

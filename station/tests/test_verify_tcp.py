@@ -74,7 +74,6 @@ class VerifyTcp(TestCase):
         self.listen()
         plc = self.attach()
         self.exchange(plc, b"1", tcp.TEXT)
-        self.exchange(plc, b"ACK" + tcp.TEXT, b"ACK")
         return plc
 
     def test_fresh_m1_plc_only_and_disabled_verification_port(self):
@@ -106,7 +105,6 @@ class VerifyTcp(TestCase):
         self.act("listen")
         plc = self.attach()
         self.exchange(plc, b"1", tcp.TEXT)
-        self.exchange(plc, b"ACK" + tcp.TEXT, b"ACK")
         self.assertTrue(self.state["gateway"]["verify_token"])
         reply = self.send(self.peer("verify"), dict(request_id="old", cycle=1, slot=1, qr="000000000001"))
         self.assertEqual(reply["state"], "MATCH")
@@ -165,12 +163,11 @@ class VerifyTcp(TestCase):
         self.exchange(self.verify_socket(), REQUEST, MATCH)
         self.assertEqual(self.recheck.call_count, 3)
 
-    def test_requires_ack_pass_and_unambiguous_fields(self):
+    def test_requires_finished_pass_and_unambiguous_fields(self):
         self.listen()
         plc = self.attach()
-        self.exchange(plc, b"1", tcp.TEXT)
         self.reject(REQUEST)
-        self.exchange(plc, b"ACK" + tcp.TEXT, b"ACK")
+        self.exchange(plc, b"1", tcp.TEXT)
         for packet in (b"V001,1,3,000000000003\n", b"000000000001\r\n", b"V001,1,1,\xff\n",
                        b"V001,1,9,000000000001\r", b"V001,2,1,000000000001\n",
                        b'{"request_id":"V001","cycle":1,"slot":3,"slot":1,"qr":"000000000001"}\n'):
@@ -183,8 +180,7 @@ class VerifyTcp(TestCase):
         self.listen("ws", "")
         self.act("arm")
         plc = self.peer("plc")
-        result = self.send(plc, 1)
-        self.send(plc, dict(trigger_id=result["trigger_id"], ack=result["results"]))
+        self.send(plc, 1)
         verify = self.verify_socket()
         request = dict(request_id="V001", cycle=1, slot=1, qr="000000000001")
         verify.sendall(json.dumps(request).encode() + b"\n")
@@ -211,7 +207,8 @@ class VerifyTcp(TestCase):
         verify.sendall(REQUEST)
         try:
             self.assertTrue(entered.wait(2))
-            self.exchange(plc, b"1", b"BUSY")
+            plc.sendall(b"1")
+            self.quiet(plc)
             self.measure.assert_called_once()
         finally:
             release.set()
@@ -233,7 +230,6 @@ class VerifyTcp(TestCase):
         finally:
             release.set()
         self.expect(plc, tcp.TEXT)
-        self.exchange(plc, b"ACK" + tcp.TEXT, b"ACK")
         self.exchange(verify, b"V002,1,1,000000000001\n", b"V002,MATCH\r\n")
 
     def test_revocation_during_read_suppresses_match_until_authorized_replay(self):

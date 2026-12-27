@@ -88,23 +88,22 @@ class TcpWorkbench(TestCase):
         self.act("listen")
         self.act("arm")
         plc = self.peer("plc")
-        first = self.send(plc, dict(trigger_id="test-old", trigger=1))
+        first = self.send(plc, 1)
         self.assertEqual(first["results"], list(BINARY))
-        self.send(plc, dict(trigger_id="test-old", ack=list(BINARY)))
         self.act("close")
         self.listen()
         client = self.attach()
         self.exchange(client, b"1", TEXT)
-        self.exchange(client, b"ACK" + TEXT, b"ACK")
+        self.quiet(client)
         self.act("close")
         self.assertFalse(self.state["armed"])
         self.assertFalse(self.state["gateway"]["running"])
         self.listen("ws", "")
         self.act("arm")
-        result = self.send(self.peer("plc"), dict(trigger_id="test-old", trigger=1))
-        self.assertEqual(result["state"], "ACK")
-        self.assertEqual(self.measure.call_count, 2)
-        self.assertEqual(self.state["stats"]["total"], 16)
+        result = self.send(self.peer("plc"), 1)
+        self.assertEqual(result["results"], list(BINARY))
+        self.assertEqual(self.measure.call_count, 3)
+        self.assertEqual(self.api("state")["stats"]["total"], 24)
 
     def test_config_requires_protocol_and_concrete_tcp_client(self):
         for protocol, ip in (("udp", LOCAL), ("tcp", ""), ("tcp", "0.0.0.0"), ("tcp", "localhost"),
@@ -118,7 +117,8 @@ class TcpWorkbench(TestCase):
         self.act("listen")
         client = self.attach(arm=False)
         self.act("arm", 400, session=self.state["gateway"]["session"])
-        self.exchange(client, b"1", b"LOCK")
+        client.sendall(b"1")
+        self.quiet(client)
         self.measure.assert_not_called()
 
     def test_client_ip_and_single_session_enforced(self):
@@ -136,125 +136,90 @@ class TcpWorkbench(TestCase):
         self.assertEqual(state["gateway"]["session"], original)
         self.measure.assert_not_called()
         self.exchange(plc, b"1", TEXT)
-        self.exchange(plc, b"ACK" + TEXT, b"ACK")
+        self.quiet(plc)
         self.measure.assert_called_once()
 
-    def test_active_client_authorization_fragmented_ack_and_repeat(self):
+    def test_active_client_authorization_and_two_batches_without_ack(self):
         self.listen()
         self.act("arm", 400)
         plc = self.attach(arm=False)
         self.act("arm", 400)
         self.act("arm", 400, session="stale")
-        self.exchange(plc, b"1", b"LOCK")
+        plc.sendall(b"1")
+        self.quiet(plc)
         self.measure.assert_not_called()
         self.act("arm", session=self.state["gateway"]["session"])
         self.act("manual", 400)
         self.act("save", 400, config=dict(self.config, plc_protocol="ws"))
         self.exchange(plc, b"1", TEXT)
         self.quiet(plc)
-        batch = self.api("state")["pending"]
-        self.assertEqual(batch["state"], "DONE")
-        self.assertEqual([s["channel"] for s in batch["rows"]], list(range(8, 0, -1)))
-        self.assertEqual([s["code"] for s in batch["rows"]], list(BINARY))
+        first = self.api("state")["latest"]
+        self.assertEqual(first["state"], "ACK")
         self.exchange(plc, b"1", TEXT)
-        self.measure.assert_called_once()
-        self.assertEqual(self.api("state")["pending"], batch)
-        for fragment in (b"A", b"CK0", b"010010"):
-            plc.sendall(fragment)
-            self.quiet(plc)
-            self.assertEqual(self.api("state")["pending"], batch)
-        self.exchange(plc, b"0", b"ACK")
-        self.quiet(plc)
-        self.assertIsNone(self.api("state")["pending"])
-        self.exchange(plc, b"ACK" + TEXT, b"ACK")
-        self.assertEqual(self.api("state")["stats"]["total"], 8)
-        self.exchange(plc, b"1", TEXT)
+        self.assertNotEqual(self.api("state")["latest"]["trigger_id"], first["trigger_id"])
         self.assertEqual(self.measure.call_count, 2)
-        self.assertNotEqual(self.api("state")["pending"]["trigger_id"], batch["trigger_id"])
-        self.exchange(plc, b"ACK" + TEXT, b"ACK")
-
-    def test_unarmed_json_prefix_cannot_be_completed_after_arming(self):
-        self.listen()
-        plc = self.attach(arm=False)
-        plc.sendall(b'{"trigger_id":"before-arm","trigger":')
         self.quiet(plc)
-        self.act("arm", session=self.state["gateway"]["session"])
-        self.exchange(plc, b"1}", b"LOCK")
-        self.measure.assert_not_called()
-        self.assertIsNone(self.api("state")["latest"])
-        self.exchange(plc, b'{"trigger_id":"after-arm","trigger":1}', TEXT)
-        self.exchange(plc, b"ACK" + TEXT, b"ACK")
-        self.measure.assert_called_once()
 
-    def test_binary_data_wrong_ack_and_same_batch_recovery(self):
-        self.listen("tcp_binary")
+    def reject(self, raw, binary=False):
+        self.listen("tcp_binary" if binary else "tcp")
         plc = self.attach()
-        self.exchange(plc, b"\x01", BINARY)
-        batch = self.api("state")["pending"]
-        self.exchange(plc, b"ACK" + bytes(8), b"ERR")
-        self.assertEqual(self.api("state")["pending"], batch)
-        self.exchange(plc, b"\x01", BINARY)
-        self.measure.assert_called_once()
-        plc.sendall(b"ACK" + BINARY[:6])
-        self.quiet(plc)
-        self.exchange(plc, BINARY[6:], b"ACK")
-        self.quiet(plc)
-        state = self.api("state")
-        self.assertIsNone(state["pending"])
-        self.assertEqual(state["latest"]["state"], "ACK")
-
-    def test_invalid_encoding_drops_stream_before_trailing_trigger(self):
-        self.listen("tcp_binary")
-        plc = self.attach()
-        self.exchange(plc, b"1\x01", b"ERR")
+        plc.sendall(raw)
         self.expect_closed(plc)
         self.await_connection(False)
         self.assertFalse(self.state["armed"])
-        self.assertIsNone(self.state["latest"])
         self.measure.assert_not_called()
 
-    def test_reconnect_requires_fresh_session_before_retrieving_result(self):
-        self.listen()
-        plc = self.attach()
-        old = self.state["gateway"]["session"]
-        self.exchange(plc, b"1", TEXT)
-        saved = self.api("state")["pending"]
-        plc.close()
-        self.await_connection(False)
-        self.assertFalse(self.state["armed"])
-        again = self.attach(arm=False)
-        new = self.state["gateway"]["session"]
-        self.assertNotEqual(new, old)
-        self.act("arm", 400, session=old)
-        self.exchange(again, b"1", b"LOCK")
-        self.assertEqual(self.api("state")["pending"], saved)
-        self.act("arm", session=new)
-        self.exchange(again, b"ACK" + TEXT, b"ERR")
-        self.assertEqual(self.api("state")["pending"], saved)
-        self.exchange(again, b"1", TEXT)
-        self.assertEqual(self.api("state")["pending"], saved)
-        self.exchange(again, b"ACK" + TEXT, b"ACK")
-        self.assertIsNone(self.api("state")["pending"])
-        self.measure.assert_called_once()
+    def test_json_no_longer_starts_an_untracked_measurement(self):
+        self.reject(b'{"trigger":1}')
 
-    def test_partial_ack_cancelled_on_disconnect(self):
+    def test_ack_is_not_a_trigger(self):
+        self.reject(b"ACK00100100")
+
+    def test_wrong_encoding(self):
+        self.reject(b"\x01")
+
+    def test_binary_wrong_encoding(self):
+        self.reject(b"1", binary=True)
+
+    def test_malformed_request_does_not_consume_trailing_trigger(self):
+        self.reject(b"01")
+
+    def test_double_trigger_is_rejected(self):
+        self.reject(b"11")
+
+    def test_binary_result_is_exactly_eight_raw_bytes(self):
+        self.listen("tcp_binary")
+        plc = self.attach()
+        self.exchange(plc, b"\x01", BINARY)
+        self.quiet(plc)
+        self.exchange(plc, b"\x01", BINARY)
+        self.assertEqual(self.measure.call_count, 2)
+
+    def test_revocation_before_send_preserves_results_for_local_review(self):
         self.listen()
         plc = self.attach()
-        self.exchange(plc, b"1", TEXT)
-        saved = self.api("state")["pending"]
-        plc.sendall(b"ACK" + TEXT[:-1])
+        def cancel(gw, reply, send):
+            self.act("disarm")
+            self.d.line.deliver(gw, reply, send)
+        self.d.line.gateway._deliver = cancel
+        plc.sendall(b"1")
+        deadline = monotonic() + 3
+        while self.api("state")["armed"] and monotonic() < deadline:
+            sleep(.01)
         self.quiet(plc)
-        plc.close()
-        self.await_connection(False)
-        self.assertFalse(self.state["armed"])
-        self.assertEqual(self.state["pending"], saved)
-        again = self.attach()
-        self.exchange(again, b"1", TEXT)
-        self.exchange(again, b"ACK" + TEXT, b"ACK")
-        self.assertIsNone(self.api("state")["pending"])
+        batch = self.api("state")["pending"]
+        self.assertEqual(batch["state"], "DONE")
+        self.act("arm", 400, session=self.state["gateway"]["session"])
+        self.act("reset", trigger_id=batch["trigger_id"])
+        self.assertIsNone(self.state["pending"])
         self.measure.assert_called_once()
+    def test_second_request_during_measurement_cannot_start_another_batch(self):
+        self.interrupted_batch(overlap=True)
 
     def test_lost_result_connection_does_not_repeat_the_physical_batch(self):
+        self.interrupted_batch(overlap=False)
+
+    def interrupted_batch(self, *, overlap):
         entered, release = Event(), Event()
 
         def measure(*args):
@@ -270,10 +235,14 @@ class TcpWorkbench(TestCase):
             self.assertTrue(entered.wait(2))
             pending = self.api("state")["pending"]
             self.assertEqual(pending["state"], "BUSY")
-            plc.close()
+            if overlap:
+                plc.sendall(b"1")
+                self.expect_closed(plc)
+            else:
+                plc.close()
+            self.await_connection(False)
         finally:
             release.set()
-        self.await_connection(False)
         self.assertFalse(self.state["armed"])
         deadline = monotonic() + 4
         while self.state["busy"] and monotonic() < deadline:
@@ -281,16 +250,19 @@ class TcpWorkbench(TestCase):
             self.state = self.api("state")
         self.assertEqual(self.state["pending"]["trigger_id"], pending["trigger_id"])
         self.assertEqual(self.state["pending"]["state"], "DONE")
-        again = self.attach()
-        self.exchange(again, b"1", TEXT)
-        self.exchange(again, b"ACK" + TEXT, b"ACK")
+        again = self.attach(arm=False)
+        self.act("arm", 400, session=self.state["gateway"]["session"])
+        again.sendall(b"1")
+        self.quiet(again)
         self.measure.assert_called_once()
+        self.act("reset", trigger_id=pending["trigger_id"])
+        self.assertIsNone(self.state["pending"])
 
-    def test_restart_reopens_pending_batch_without_retest(self):
+    def test_restart_does_not_replay_delivered_binary_result(self):
         self.listen("tcp_binary")
         plc = self.attach()
         self.exchange(plc, b"\x01", BINARY)
-        before = self.api("state")["pending"]
+        before = self.api("state")["latest"]
         plc.close()
         self.await_connection(False)
         self.d.shutdown()
@@ -298,16 +270,16 @@ class TcpWorkbench(TestCase):
         self.start()
         self.assertFalse(self.state["gateway"]["running"])
         self.assertFalse(self.state["armed"])
-        self.assertEqual(self.state["pending"], before)
+        self.assertEqual(self.state["latest"], before)
         self.assertEqual(self.state["config"]["plc_protocol"], "tcp_binary")
         self.act("listen")
         recovered = self.attach()
         self.exchange(recovered, b"\x01", BINARY)
-        self.exchange(recovered, b"ACK" + BINARY, b"ACK")
+        self.quiet(recovered)
         self.assertIsNone(self.api("state")["pending"])
-        self.measure.assert_called_once()
+        self.assertEqual(self.measure.call_count, 2)
 
-    def test_missing_id_fails_only_its_position_and_requires_exact_ack(self):
+    def test_missing_id_fails_only_its_position_then_advances(self):
         readings = ws.rows()
         readings[4].update(code=None, status="HOLD", reason="身份未确认", tag_id="", power_dbm={})
         self.measure.side_effect = [(readings, "test-missing-id", 2000), (ws.rows(), "next", 2100)]
@@ -316,24 +288,21 @@ class TcpWorkbench(TestCase):
         expected = b"00101100"
         self.exchange(plc, b"1", expected)
         state = self.api("state")
-        batch = state["pending"]
+        batch = state["latest"]
         self.assertTrue(state["armed"])
-        self.assertEqual(batch["state"], "DONE")
+        self.assertEqual(batch["state"], "ACK")
         self.assertEqual(state["stats"], dict(total=8, passed=5, failed=3, hold=0))
         self.assertEqual([r["code"] for r in batch["rows"]], [0, 0, 1, 0, 1, 1, 0, 0])
         missing = batch["rows"][4]
         self.assertEqual((missing["slot"], missing["status"], missing["tag_id"]), (5, "FAIL", ""))
         self.assertIn("身份未确认", missing["reason"])
-        self.exchange(plc, b"ACK" + TEXT, b"ERR")
-        self.assertEqual(self.api("state")["pending"], batch)
-        self.exchange(plc, b"1", expected)
+        self.quiet(plc)
         self.measure.assert_called_once()
-        self.exchange(plc, b"ACK" + expected, b"ACK")
         self.assertIsNone(self.api("state")["pending"])
         self.exchange(plc, b"1", TEXT)
-        self.assertNotEqual(self.api("state")["pending"]["trigger_id"], batch["trigger_id"])
+        self.assertNotEqual(self.api("state")["latest"]["trigger_id"], batch["trigger_id"])
         self.assertEqual(self.measure.call_count, 2)
-        self.exchange(plc, b"ACK" + TEXT, b"ACK")
+        self.quiet(plc)
 
     def test_acquisition_timeout_returns_eight_failures_without_fabricated_ids(self):
         self.measure.side_effect = TimeoutError("CMP180 连接超时")
@@ -342,32 +311,33 @@ class TcpWorkbench(TestCase):
         self.exchange(plc, b"1", b"11111111")
         state = self.api("state")
         self.assertEqual(state["stats"], dict(total=8, passed=0, failed=8, hold=0))
-        rows = state["pending"]["rows"]
+        rows = state["latest"]["rows"]
         self.assertEqual([r["slot"] for r in rows], list(range(1, 9)))
         for row in rows:
             self.assertEqual((row["status"], row["code"], row["tag_id"]), ("FAIL", 1, ""))
             self.assertTrue(row["reason"])
-        self.exchange(plc, b"ACK11111111", b"ACK")
+        self.quiet(plc)
         self.assertIsNone(self.api("state")["pending"])
         self.measure.assert_called_once()
 
-    def test_binary_disconnected_instrument_replays_failures_after_reconnect(self):
+    def test_binary_failure_never_replayed_after_reconnect(self):
         self.measure.side_effect = ConnectionRefusedError("仪器未连接")
         self.listen("tcp_binary")
         plc = self.attach()
         failed = b"\x01" * 8
         self.exchange(plc, b"\x01", failed)
-        batch = self.api("state")["pending"]
+        batch = self.api("state")["latest"]
         plc.close()
         self.await_connection(False)
         again = self.attach(arm=False)
-        self.exchange(again, b"\x01", b"LOCK")
+        again.sendall(b"\x01")
+        self.quiet(again)
         self.act("arm", session=self.state["gateway"]["session"])
         self.exchange(again, b"\x01", failed)
-        self.assertEqual(self.api("state")["pending"], batch)
-        self.exchange(again, b"ACK" + failed, b"ACK")
+        self.assertNotEqual(self.api("state")["latest"]["trigger_id"], batch["trigger_id"])
+        self.quiet(again)
         self.assertIsNone(self.api("state")["pending"])
-        self.measure.assert_called_once()
+        self.assertEqual(self.measure.call_count, 2)
 
     def test_invalid_rf_mapping_disarms_and_requires_manual_reset(self):
         readings = ws.rows()
@@ -375,14 +345,15 @@ class TcpWorkbench(TestCase):
         self.measure.return_value = (readings, "test-hold", 2000)
         self.listen()
         plc = self.attach()
-        self.exchange(plc, b"1", b"HOLD")
+        plc.sendall(b"1")
+        self.quiet(plc)
         self.state = self.api("state")
         held = self.state["pending"]
         self.assertFalse(self.state["armed"])
         self.assertEqual(self.state["stats"]["hold"], 8)
         self.assertTrue(all(r["status"] == "HOLD" and r["code"] is None for r in held["rows"]))
-        self.exchange(plc, b"ACK11111111", b"ERR")
-        self.exchange(plc, b"1", b"LOCK")
+        plc.sendall(b"1")
+        self.quiet(plc)
         self.assertEqual(self.api("state")["pending"], held)
         self.act("arm", 400, session=self.state["gateway"]["session"])
         self.act("reset", trigger_id=held["trigger_id"])
@@ -396,8 +367,8 @@ class TcpWorkbench(TestCase):
         plc = self.attach()
         verify = self.peer("verify")
         self.exchange(plc, b"1", TEXT)
-        first = self.api("state")["pending"]
-        self.exchange(plc, b"ACK" + TEXT, b"ACK")
+        first = self.api("state")["latest"]
+        self.quiet(plc)
         entered, release = Event(), Event()
 
         def wait(*args):
@@ -409,7 +380,8 @@ class TcpWorkbench(TestCase):
         verify.send(json.dumps(dict(request_id="verify-once", cycle=first["cycle"], slot=1, qr="000000000001")))
         try:
             self.assertTrue(entered.wait(2))
-            self.exchange(plc, b"1", b"BUSY")
+            plc.sendall(b"1")
+            self.quiet(plc)
             self.measure.assert_called_once()
         finally:
             release.set()

@@ -7,26 +7,21 @@ from threading import Lock, Thread
 from time import perf_counter
 from uuid import uuid4
 
-from .line_tcp import reject_stream
-from .m2_socket import MAX_MESSAGE, _decode
-
-
-# Outcome of one ninth-path re-check as sent to the PLC (optional, off by default).
-VERIFY_CODES = {"MATCH": 0, "MISMATCH": 1, "HOLD": 2}
-
 
 def is_tcp(config):
     return config.get("plc_protocol", "ws") in ("tcp", "tcp_binary")
 
 
-def verify_notice(record, binary):
-    """Three bytes for the PLC: "V", the part's original position 1-8, the code from VERIFY_CODES.
+def result_bytes(reply, binary=False):
+    values = reply["results"]
+    if len(values) != 8 or any(type(v) is not int or v not in (0, 1) for v in values):
+        raise ValueError("本批结果格式不完整")
+    return bytes(values) if binary else bytes(48 + v for v in values)
 
-    Text mode sends ASCII (V30), binary mode the letter V and two raw bytes (56 03 00)."""
-    slot, code = record["slot"], VERIFY_CODES[record["state"]]
-    if type(slot) is not int or not 1 <= slot <= 8:
-        raise ValueError("复核位置无效")
-    return bytes((0x56, slot, code)) if binary else f"V{slot}{code}".encode("ascii")
+
+def local_note(state):
+    return {"LOCK": "未授权，未执行检测", "BUSY": "工位忙，未启动新批次",
+            "HOLD": "待核，禁止放行", "ERR": "请求错误，请核对本批"}.get(state, "未能取得本批结果")
 
 
 def validate_plc(config):
@@ -55,8 +50,7 @@ def authorization(config, data, gateway, pending):
     if not gateway["running"]:
         raise ValueError("请先开启服务")
     tcp = is_tcp(config)
-    if pending and not (tcp and pending["state"] == "DONE" and len(pending["rows"]) == 8
-                        and all(r["status"] in ("PASS", "FAIL") for r in pending["rows"])):
+    if pending:
         raise ValueError("请先核对上批记录")
     if tcp:
         if not gateway["plc"] or not gateway["session"] or data.get("session") != gateway["session"]:
@@ -65,61 +59,15 @@ def authorization(config, data, gateway, pending):
     return ""
 
 
-def _extract(buf, binary):
-    if not binary:
-        buf[:] = buf.lstrip(b"\0 \t\r\n")
-    if not buf:
-        return
-    if buf.startswith(b"\x01" if binary else b"1"):
-        del buf[:1]
-        return {"trigger": 1}
-    if buf.startswith(b"A"):
-        if not b"ACK".startswith(buf[:3]):
-            raise ValueError
-        if len(buf) < 11:
-            return
-        ack = [b - (0 if binary else 48) for b in buf[3:11]]
-        if any(x not in (0, 1) for x in ack):
-            raise ValueError
-        del buf[:11]
-        return {"ack": ack}
-    if binary or not buf.startswith(b"{"):
-        raise ValueError
-    quoted = escaped = False
-    for i, b in enumerate(buf):
-        if escaped:
-            escaped = False
-        elif quoted and b == 92:
-            escaped = True
-        elif b == 34:
-            quoted = not quoted
-        elif not quoted and b == 125:
-            if i >= MAX_MESSAGE:
-                raise ValueError
-            obj = _decode(buf[:i+1].decode("utf8"))
-            del buf[:i+1]
-            if "ack" in obj:
-                if set(obj) != {"trigger_id", "ack"}:
-                    raise ValueError
-            elif (set(obj) not in ({"trigger"}, {"trigger_id", "trigger"}, {"trigger_id", "trigger", "scan_ids"})
-                  or type(obj["trigger"]) is not int or obj["trigger"] != 1):
-                raise ValueError
-            if "trigger_id" in obj and (not isinstance(obj["trigger_id"], str) or not obj["trigger_id"]):
-                raise ValueError
-            return obj
-    if len(buf) >= MAX_MESSAGE:
-        raise ValueError
-
-
 class TcpGateway:
-    def __init__(self, handle, config, *, deliver=None):
+    def __init__(self, handle, config, *, deliver):
         self._handle = handle
         self._deliver = deliver
         self._ip = config["plc_ip"]
         self._binary = config["plc_protocol"] == "tcp_binary"
         self._lock = Lock()
         self._server = self._client = None
-        self._session = self._note = self._last = ""
+        self._session = self._note = ""
         self._processing = False
 
     def state(self):
@@ -146,7 +94,7 @@ class TcpGateway:
         if self._client:
             self._client.close()
         self._client = None
-        self._session = self._last = ""
+        self._session = ""
         self._processing = False
         self._note = note
 
@@ -156,21 +104,6 @@ class TcpGateway:
                 self._server.close()
                 self._server = None
             self._drop("接口已关闭")
-
-    def notify(self, session, wire, note):
-        """Write one message nobody asked for to the authorised PLC connection. True when it went out.
-
-        Replies are written under the same lock, so two messages never mix on the wire."""
-        with self._lock:
-            if self._client is None or not session or session != self._session:
-                return False
-            try:
-                self._client.sendall(wire)
-            except OSError:
-                self._drop("发送中断，请核实 PLC 接收状态")
-                return False
-            self._note = note
-            return True
 
     def _accept(self, server):
         try:
@@ -188,18 +121,12 @@ class TcpGateway:
             self._note = "已连接，尚未收到启动信号"
 
     def _run(self, server):
-        current = None
-        buf = bytearray()
-        started = None
         try:
             while True:
                 with self._lock:
                     if self._server is not server:
                         return
                     client = self._client
-                if client is not current:
-                    buf.clear()
-                    current, started = client, None
                 try:
                     ready = select.select([server, client] if client else [server], [], [], .15)[0]
                 except (ValueError, OSError):
@@ -207,31 +134,18 @@ class TcpGateway:
                         if self._client is not client:
                             continue
                     return
-                if client:
+                if client in ready:
                     try:
-                        if started is not None and perf_counter() - started > 4:
+                        data = client.recv(4096)
+                        if not data:
+                            raise ConnectionError
+                        if data != (b"\x01" if self._binary else b"1"):
                             raise ValueError
-                        if client in ready:
-                            if started is None:
-                                started = perf_counter()
-                            data = client.recv(4096)
-                            if not data:
-                                raise ConnectionError
-                            buf.extend(data)
-                            request = _extract(buf, self._binary)
-                            if request is not None:
-                                if not self._binary:
-                                    buf[:] = buf.lstrip(b"\0 \t\r\n")
-                                if buf:
-                                    raise ValueError
-                                self._dispatch(client, request, started)
-                            if not buf:
-                                started = None
-                    except (ValueError, RecursionError):
+                        self._dispatch(client, perf_counter())
+                    except ValueError:
                         with self._lock:
                             if client is self._client:
-                                reject_stream(client, b"ERR")
-                                self._drop("ERR · 报文格式、长度或等待时间异常，已断开。请核对编码，一发一收")
+                                self._drop("收到无效或连续触发，连接已断开，请核对本批")
                     except OSError:
                         with self._lock:
                             if client is self._client:
@@ -243,62 +157,46 @@ class TcpGateway:
         finally:
             self.stop()
 
-    def _dispatch(self, client, obj, received):
+    def _dispatch(self, client, received):
         with self._lock:
             if client is not self._client:
                 return
             if self._processing:
                 raise ValueError
             self._processing = True
-            self._note = "已收到 " + ("确认请求" if "ack" in obj else "检测请求")
-            Thread(target=self._reply, args=(client, self._session, obj, self._last, received),
+            self._note = "收到检测请求"
+            Thread(target=self._reply, args=(client, self._session, received),
                    daemon=True, name="CCL-PLC-request").start()
 
-    def _reply(self, client, session, obj, last, received):
-        result = None
-        try:
-            if "ack" in obj:
-                if not last or obj.get("trigger_id", last) != last:
-                    raise ValueError("确认前请先在同一连接接收本批结果")
-                obj["trigger_id"] = last
-            else:
-                # Only a result returned for this request may be acknowledged.
-                last = ""
-            reply = self._handle(self, "plc", obj, session=session, received=received)
-            state = reply["state"]
-            if state == "RESULT":
-                codes = reply["results"]
-                if len(codes) != 8 or any(type(v) is not int or v not in (0, 1) for v in codes):
-                    raise ValueError("本批结果格式不完整")
-                last = reply["trigger_id"]
-                wire = bytes(codes) if self._binary else bytes(48 + v for v in codes)
-                note = "已回传八位结果" if self._deliver else "已回传八位结果，等待 ACK"
-                result = reply
-            elif state in ("LOCK", "HOLD", "ERR", "BUSY", "ACK"):
-                wire = state.encode("ascii")
-                note = {"LOCK": "LOCK · 收到报文，未授权测量", "HOLD": "HOLD · 待核，禁止放行",
-                        "ERR": "ERR · 请核对请求", "BUSY": "BUSY · 工位忙", "ACK": "ACK · 本批已处理"}[state]
-            else:
-                raise ValueError("未知回复")
-        except ValueError as ex:
-            wire, note = b"ERR", "ERR · " + str(ex)[:100]
-        except Exception:
-            wire, note = b"ERR", "ERR · 通信处理异常，请核对本批"
-        def send(allowed=True):
+    def _reply(self, client, session, received):
+        def complete(note, payload=None):
             with self._lock:
-                if self._client is not client or session != self._session:
+                if self._client is not client or self._session != session:
                     return False
-                try:
-                    client.sendall(wire if allowed else b"LOCK")
-                except OSError:
-                    self._drop("发送中断，请核实本批结果及 PLC 接收状态")
-                    return False
+                if payload is not None:
+                    try:
+                        client.sendall(payload)
+                    except OSError:
+                        self._drop("发送中断，请核实本批结果及 PLC 接收状态")
+                        return False
                 self._processing = False
-                self._last = last if allowed else ""
-                self._note = note if allowed else "LOCK · 本批发送已取消，请核对实物和记录"
-                return allowed
+                self._note = note
+                return payload is not None
 
-        if result and self._deliver:
-            self._deliver(self, result, send)
-        else:
-            send()
+        try:
+            reply = self._handle(self, "plc", {"trigger": 1}, session=session, received=received)
+            if reply["state"] != "RESULT":
+                complete(local_note(reply["state"]))
+                return
+            wire = result_bytes(reply, self._binary)
+
+            def send(allowed=True):
+                if not allowed:
+                    return complete("发送已取消，请核对实物和记录")
+                return complete("已回传八位结果，本批结束", wire)
+
+            self._deliver(self, reply, send)
+        except ValueError as exc:
+            complete(str(exc)[:100])
+        except Exception:
+            complete("通信处理异常，请核对本批")

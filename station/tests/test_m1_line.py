@@ -5,6 +5,8 @@ from http.client import HTTPConnection
 import json
 from pathlib import Path
 from select import select
+from time import monotonic, sleep
+from ccl import m1_line
 from socket import create_connection, create_server
 from tempfile import TemporaryDirectory
 from threading import Event, Thread
@@ -82,7 +84,28 @@ class Workbench(TestCase):
         return self.enterContext(connect(f"ws://127.0.0.1:{port}/{role}", proxy=None,
                          additional_headers={"Authorization":"Bearer "+gw[role+"_token"]},close_timeout=1))
 
+    def held(self, peer):
+        peer.send("1")
+        deadline = monotonic() + 6
+        while monotonic() < deadline:
+            pending = self.api("state")["pending"]
+            if pending and pending["state"] == "DONE":
+                with self.assertRaises(TimeoutError):
+                    peer.recv(timeout=.12)
+                return m1_line.response(pending)
+            sleep(.02)
+        self.fail("missing blocked batch")
+
     def send(self, peer, obj, ok=True):
+        if obj == 1:
+            peer.send("1")
+            if not ok:
+                with self.assertRaises(TimeoutError):
+                    peer.recv(timeout=.12)
+                return
+            wire = peer.recv(timeout=6)
+            self.assertRegex(wire, r"^[01]{8}\Z")
+            return dict(results=list(map(int,wire)))
         peer.send(json.dumps(obj))
         reply=json.loads(peer.recv(timeout=6))
         self.assertIs(reply["ok"],ok,reply)
@@ -107,7 +130,7 @@ class Workbench(TestCase):
         if tcp:
             plc = self.enterContext(create_connection((HOST,self.config["port"]),timeout=5))
             plc.sendall(b"1")
-            self.assertEqual(read_exact(plc,4),b"LOCK")
+            self.assertFalse(select([plc], [], [], .1)[0])
         else:
             plc = self.peer("plc")
         self.state = self.api("state")
@@ -120,12 +143,11 @@ class Workbench(TestCase):
         self.assertTrue(self.state["print_enabled"])
         return server,plc
 
-    def test_tcp_print_order_replay_ack_and_manual_never_resend(self):
+    def test_tcp_print_order_and_manual_never_resend(self):
         server,plc = self.printer_setup(tcp=True)
         sent = self.pool.submit(serve,server,[YES]*8)
-        for request,reply in [(b"1",b"00100100"),(b"1",b"00100100"),(b"ACK00100100",b"ACK")]:
-            plc.sendall(request)
-            self.assertEqual(read_exact(plc,len(reply)),reply)
+        plc.sendall(b"1")
+        self.assertEqual(read_exact(plc,8), b"00100100")
         self.assertEqual(sent.result(4),[BLANK_PACKET if r["code"] else field_packet(r["tag_id"]) for r in rows()])
         self.measure.assert_called_once()
         self.state=self.api("state")
@@ -147,10 +169,10 @@ class Workbench(TestCase):
     def test_printer_rejection_retains_values_blocks_replay_and_requires_review(self):
         server,plc=self.printer_setup()
         sent=self.pool.submit(serve,server,[YES,NO])
-        result=self.send(plc,1)
+        result=self.held(plc)
         self.assertEqual(len(sent.result(4)),2)
         self.assertEqual(result["state"],"HOLD")
-        self.assertEqual(self.send(plc,1),result)
+        self.assertEqual(self.held(plc),result)
         self.measure.assert_called_once()
         self.state=self.api("state")
         self.assertTrue(self.state["printer"]["blocked"])
@@ -173,7 +195,7 @@ class Workbench(TestCase):
         server,plc=self.printer_setup()
         self.measure.return_value[0][3]["tag_id"] = self.measure.return_value[0][0]["tag_id"]
         with patch.object(self.d.line.printer,"send_batch") as send:
-            result=self.send(plc,1)
+            result=self.held(plc)
             self.assertEqual(result["state"],"HOLD")
             send.assert_not_called()
         self.act("close")
@@ -239,23 +261,16 @@ class Workbench(TestCase):
         self.assertFalse(self.state["gateway"]["running"])
         self.measure.assert_not_called()
 
-    def test_trigger_ack_followup_and_history(self):
+    def test_trigger_followup_and_history(self):
         plc,verify=self.listen()
-        trigger=dict(trigger_id="line001",trigger=1)
-        self.send(plc,dict(trigger,trigger=True),False)
-        reply=self.send(plc,trigger)
+        reply=self.send(plc,1)
         self.assertEqual(reply["results"],[0,0,1,0,0,1,0,0])
-        self.assertEqual(self.send(plc,trigger),reply)
-        self.send(plc,dict(trigger_id="line002",trigger=1),False)
         self.measure.assert_called_once()
         state=self.api("state")
-        self.assertEqual(state["pending"]["config"]["limits"]["peak_power_dbm"],[-18,-8])
-        self.assertEqual([s["print_value"] for s in state["pending"]["rows"]],
+        self.assertEqual(state["latest"]["config"]["limits"]["peak_power_dbm"],[-18,-8])
+        self.assertEqual([s["print_value"] for s in state["latest"]["rows"]],
                          [s["tag_id"] if s["code"]==0 else "" for s in rows()])
-        self.send(plc,dict(trigger_id="line001",ack=[0]*8),False)
-        ack=dict(trigger_id="line001",ack=reply["results"])
-        self.assertEqual(self.send(plc,ack)["state"],"ACK")
-        self.assertEqual(self.send(plc,trigger)["state"],"ACK")
+        self.assertIsNone(state["pending"])
         query=dict(request_id="V01",cycle=1,slot=1,qr="000000000001")
         self.send(verify,dict(query,slot=3),False)
         result=self.send(verify,query)
@@ -274,25 +289,20 @@ class Workbench(TestCase):
         self.api("export?day=bad",code=400)
         self.act("close")
 
-    def test_one_replay_across_reopen_and_acquisition_timeout(self):
+    def test_reopen_and_acquisition_timeout(self):
         plc,_=self.listen()
-        result=self.send(plc,1)
-        self.assertEqual(result,self.send(plc,1))
+        self.send(plc,1)
         self.act("close")
         self.act("listen")
         plc=self.peer("plc")
-        self.assertEqual(result,self.send(plc,1))
-        self.send(plc,dict(trigger_id=result["trigger_id"],ack=result["results"]))
+        self.send(plc,1,False)
         self.measure.assert_called_once()
         self.state=self.api("state")
         self.act("arm")
         self.measure.side_effect = TimeoutError("CMP180 超时")
         failed = self.send(plc, 1)
         self.assertEqual(failed["results"], [1]*8)
-        self.assertEqual(self.send(plc, 1), failed)
         self.assertEqual(self.measure.call_count, 2)
-        self.send(plc, dict(trigger_id=failed["trigger_id"], ack=[0]*8), False)
-        self.send(plc, dict(trigger_id=failed["trigger_id"], ack=[1]*8))
         self.assertIsNone(self.api("state")["pending"])
 
     def test_switch_not_connected_saves_real_failure_without_print_or_verify(self):
@@ -302,11 +312,10 @@ class Workbench(TestCase):
               patch.object(self.d.line.printer, "send_batch") as send):
             failed = self.send(plc, 1)
             self.assertEqual(failed["results"], [1]*8)
-            self.assertEqual(self.send(plc, 1), failed)
             dial.assert_called_once()
             send.assert_not_called()
         state = self.api("state")
-        batch = state["pending"]
+        batch = state["latest"]
         self.assertEqual(state["stats"]["failed"], 8)
         for r in batch["rows"]:
             self.assertIn("板卡未连接", r["reason"])
@@ -314,7 +323,6 @@ class Workbench(TestCase):
         report = self.root / "Results" / "m1" / batch["folder"] / "report.json"
         self.assertIn("板卡未连接", json.loads(report.read_text(encoding="utf8"))["errors"][0])
         self.assertIn("板卡未连接", self.api("export?day="+state["today"]).decode("utf-8-sig"))
-        self.send(plc, dict(trigger_id=failed["trigger_id"], ack=[1]*8))
         self.send(self.peer("verify"), dict(request_id="bad",cycle=1,slot=1,qr="000000000001"), False)
         self.recheck.assert_not_called()
 
@@ -330,18 +338,17 @@ class Workbench(TestCase):
               patch.object(m1_live, "CMP180") as radio):
             result = self.send(plc, 1)
             self.assertEqual(result["results"], [1]*8)
-            self.assertIn("未发现 USB JS320", self.api("state")["pending"]["rows"][0]["reason"])
+            self.assertIn("未发现 USB JS320", self.api("state")["latest"]["rows"][0]["reason"])
             radio.assert_not_called()
         self.assertEqual(board.log, ["HELLO", "STATUS"])
 
     def test_unavailable_report_storage_does_not_make_up_plc_results(self):
         plc, _ = self.listen()
         self.measure.side_effect = OSError("disk full")
-        held = self.send(plc, 1)
+        held = self.held(plc)
         self.assertEqual(held["state"], "HOLD")
         self.assertNotIn("results", held)
         self.assertFalse(self.api("state")["armed"])
-        self.send(plc, dict(trigger_id=held["trigger_id"], ack=[1]*8), False)
         self.act("reset", trigger_id=held["trigger_id"])
         self.assertIsNone(self.state["pending"])
 
@@ -355,11 +362,10 @@ class Workbench(TestCase):
             return write(path, *args, **kw)
         with (patch.object(m1_live.wire, "connect", side_effect=ConnectionRefusedError("板卡未连接")),
               patch.object(Path, "write_text", write_report)):
-            held = self.send(plc, 1)
+            held = self.held(plc)
         self.assertEqual(held["state"], "HOLD")
-        self.send(plc, dict(trigger_id=held["trigger_id"], ack=[1]*8), False)
 
-    def test_one_unread_tag_skips_only_slot_three_then_waits_for_ack(self):
+    def test_one_unread_tag_skips_only_slot_three_then_finishes(self):
         server, plc = self.printer_setup(tcp=True)
         radio = FakeSocket()
         for i in range(1, 9):
@@ -381,9 +387,7 @@ class Workbench(TestCase):
             finally:
                 release.set()
             self.assertEqual(read_exact(plc, 8), b"00100000")
-            for request, reply in [(b"1", b"00100000"), (b"ACK00100000", b"ACK")]:
-                plc.sendall(request)
-                self.assertEqual(read_exact(plc, len(reply)), reply)
+            self.assertFalse(select([plc], [], [], .1)[0])
         self.assertEqual(board.log.count("OFF"), 8)
         self.assertEqual(radio.captures, [])
         self.assertEqual(sent.result(4), [BLANK_PACKET if i == 3 else field_packet(f"{i:012x}")
@@ -416,7 +420,6 @@ class Workbench(TestCase):
         with self.instruments(radio) as (board, _), patch.object(self.d.line.printer, "send_batch") as send:
             result = self.send(plc, 1)
             self.assertEqual(result["results"], [1]*8)
-            self.send(plc, dict(trigger_id=result["trigger_id"], ack=[1]*8))
             self.assertEqual(board.log.count("OFF"), 8)
             send.assert_not_called()
         self.assertEqual(self.api("state")["stats"]["failed"], 8)
@@ -436,11 +439,10 @@ class Workbench(TestCase):
             with patch.object(board, "sendall", side_effect=set_signal):
                 result = self.send(plc, 1)
         self.assertEqual(result["results"], [0, 0, 1, 0, 0, 0, 0, 0])
-        missing = self.api("state")["pending"]["rows"][2]
+        missing = self.api("state")["latest"]["rows"][2]
         self.assertEqual((missing["tag_id"], missing["pulse_sets"]), ("000000000003", 0))
         self.assertIn("未捕获压降脉冲", missing["reason"])
         self.assertEqual(board.log.count("OFF"), 8)
-        self.send(plc, dict(trigger_id=result["trigger_id"], ack=result["results"]))
 
     def test_unconfirmed_tag_seen_again_is_not_a_printable_pass(self):
         _, plc = self.printer_setup()
@@ -451,7 +453,7 @@ class Workbench(TestCase):
             else:
                 radio.captures.extend([(GOOD, MOD, payload(f"{i:012x}"))]*3)
         with self.instruments(radio), patch.object(self.d.line.printer, "send_batch") as send:
-            result = self.send(plc, 1)
+            result = self.held(plc)
             self.assertEqual(result["state"], "HOLD")
             self.assertEqual(result["hold"], [3, 4])
             send.assert_not_called()
@@ -460,11 +462,11 @@ class Workbench(TestCase):
         server, plc = self.printer_setup()
         self.measure.return_value[0][2].update(code=None, status="HOLD", reason="未读到 ID", tag_id="")
         sent = self.pool.submit(serve, server, [YES, YES, NO])
-        result = self.send(plc, 1)
+        result = self.held(plc)
         self.assertEqual(sent.result(4), [field_packet("000000000001"), field_packet("000000000002"), BLANK_PACKET])
         self.assertEqual(result["state"], "HOLD")
         self.assertNotIn("results", result)
-        self.assertEqual(self.send(plc, 1), result)
+        self.assertEqual(self.held(plc), result)
         self.measure.assert_called_once()
         state = self.api("state")
         self.assertFalse(state["armed"])
@@ -485,7 +487,6 @@ class Workbench(TestCase):
     def test_independent_verify_cannot_preempt_acquisition(self):
         plc,verify=self.listen()
         first=self.send(plc,1)
-        self.send(plc,dict(trigger_id=first["trigger_id"],ack=first["results"]))
         entered,release=Event(),Event()
         def wait(*args):
             entered.set()
@@ -499,7 +500,7 @@ class Workbench(TestCase):
             self.recheck.assert_not_called()
         finally:
             release.set()
-        self.assertEqual(json.loads(plc.recv(timeout=4))["state"],"RESULT")
+        self.assertEqual(plc.recv(timeout=4),"00100100")
         self.assertEqual(self.send(verify,dict(request_id="v",cycle=1,slot=1,qr="000000000001"))["state"],"MATCH")
 
     def test_manual_interlock_and_external_settings_change(self):
@@ -555,7 +556,6 @@ class Workbench(TestCase):
         with self.instruments(first, ninth) as (board, driver):
             first_reply=self.send(plc,1)
             self.assertEqual(first_reply.get("results"),[0,0,1,0,0,1,0,0],first_reply)
-            self.send(plc,dict(trigger_id=first_reply["trigger_id"],ack=first_reply["results"]))
             result=self.send(verify,dict(request_id="qr-001",cycle=1,slot=1,qr="000000000001"))
             self.assertEqual(result["state"],"MATCH")
             self.assertEqual(driver.call_count,1)

@@ -551,35 +551,13 @@ class Line:
                 gateway = self._network()
                 if not gateway["running"] or session != gateway.get("session"):
                     return dict(state="LOCK")
-                if not self.armed and set(obj) == {"trigger_id", "ack"}:
-                    previous = self.store.batch(obj["trigger_id"])
-                    if previous and previous.get("retest") and previous["state"] == "ACK":
-                        return self.ack(obj["trigger_id"], obj["ack"], previous)
                 if not self.armed or session != self.plc_session or received <= self.armed_at:
                     return dict(state="LOCK")
                 if self.worker or d.panel.busy or (d.job and d.job.busy):
                     return dict(state="BUSY")
-                self._current()
-                if set(obj) == {"trigger"}:
-                    obj = dict(obj, trigger_id="single." + uuid4().hex)
-                elif "ack" not in obj and identifier(obj.get("trigger_id")).startswith("single."):
-                    raise ValueError("请更换触发号前缀")
-            key = identifier(obj.get("trigger_id"))
-            old = self.store.batch(key)
-            if set(obj) == {"trigger_id", "ack"}:
-                return self.ack(key, obj["ack"], old)
-            if (set(obj) - {"trigger_id", "trigger", "scan_ids"} or type(obj.get("trigger")) is not int
-                    or obj["trigger"] != 1):
-                raise ValueError("请发送 trigger_id 和数字 trigger=1")
-            if "scan_ids" in obj:
-                rows = sorted(old["rows"], key=lambda r: r["id"]) if old else self.store.pending()
-                if len(rows) != 8 or obj["scan_ids"] != [row["scan_id"] for row in rows]:
-                    raise ValueError("扫码事件顺序与原批次或队首八件不符，未触发")
-            if old:
-                reply = response(old)
-                if reply["state"] == "RESULT":
-                    raise ValueError("上批发送状态不明，请核对原八件和 PLC 记录后在本机复位")
-                return reply
+            if obj != {"trigger": 1} or type(obj["trigger"]) is not int:
+                raise ValueError("启动信号必须为数字 1")
+            key = "single." + uuid4().hex
             self._current()
             if not self.armed or d.panel.busy or self.worker or (d.job and d.job.busy):
                 raise ValueError("未授权或设备忙")
@@ -629,13 +607,6 @@ class Line:
             if batch.get("retest"):
                 self._disarm()
                 self.message = "单批复测结果已发出，已撤销授权。正式检测仍查历史重码"
-
-    def ack(self, key, ack, batch):
-        if (not batch or batch["state"] != "ACK" or not isinstance(ack, list)
-                or len(ack) != 8 or not all(type(n) is int and n in (0, 1) for n in ack)
-                or [r["code"] for r in batch["rows"]] != ack):
-            raise ValueError("旧版回执与已结束批次不符，请核对记录")
-        return dict(ok=True, trigger_id=key, cycle=batch["cycle"], state="ACK")
 
     def start(self, key):
         panel = self.desk.panel

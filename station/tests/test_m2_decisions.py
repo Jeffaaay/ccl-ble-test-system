@@ -56,8 +56,6 @@ class Decisions(TestCase):
         self.assertFalse(any(row["battery_missing"] for row in state["pending"]))
         self.hp.data = paired.scan(1)
         self.exchange(plc, b"1", b"00000000")
-        self.exchange(plc, b"ACK00100000", b"ERR")
-        self.exchange(plc, b"ACK00000000", b"ACK")
         self.assertEqual(self.hp.commands, paired.HP_COMMANDS * 2)
         history = self.get("history?day=" + state["today"])["rows"]
         by_id = {r["scan_id"]: r for r in history}
@@ -246,9 +244,7 @@ class Decisions(TestCase):
                 self.feed(scanner, 8*i+1, 8*i+9)
                 self.hp.data = data
                 self.exchange(plc, b"1", b"11111111")
-                self.exchange(plc, b"ACK00000000", b"ERR")
-                self.exchange(plc, b"ACK11111111", b"ACK")
-                self.exchange(plc, b"1", b"ERR")
+                self.exchange(plc, b"1", None)
                 state = self.get("state")
                 batch = state["latest"]
                 self.assertTrue(state["armed"])
@@ -279,7 +275,7 @@ class Decisions(TestCase):
         plc = self.attach()
         self.exchange(plc, b"1", b"11111111")
         self.assertEqual(self.get("state")["hp_warning"], "")
-        self.exchange(plc, b"1", b"HOLD")
+        self.exchange(plc, b"1", None)
         state = self.get("state")
         self.assertFalse(state["armed"])
         self.assertEqual(state["hp_warning"], "")
@@ -302,7 +298,7 @@ class Decisions(TestCase):
                 self.legacy_mark(2)
                 self.hp.data = data
                 self.action("arm", session=self.state["gateway"]["session"])
-                self.exchange(plc, b"1", b"HOLD")
+                self.exchange(plc, b"1", None)
                 self.state = self.get("state")
                 self.assertFalse(self.state["armed"])
                 self.assertEqual(self.state["hp_warning"], "")
@@ -318,7 +314,7 @@ class Decisions(TestCase):
         self.legacy_mark(2)
         plc = self.attach()
         with patch("ccl.m23_live._hp_capture", side_effect=TimeoutError("simulated timeout")):
-            self.exchange(plc, b"1", b"HOLD")
+            self.exchange(plc, b"1", None)
         state = self.get("state")
         self.assertFalse(state["armed"])
         self.assertEqual(state["hp_warning"], "")

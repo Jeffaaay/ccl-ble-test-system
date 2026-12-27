@@ -85,7 +85,7 @@ function production(l){
  if(a.fatal)return ['off','自动生产已停止 · '+a.hold];
  if(l.busy)return ['on','测量中'];
  if(l.pending&&l.machine===2)return ['wait','第 '+l.pending.cycle+' 批'+(l.armed?'正在回传结果':'尚未结束，需在产线工作台处理')];
- if(l.pending)return ['wait','第 '+l.pending.cycle+' 批'+(l.armed?'已出结果，等待 PLC 确认':'尚未确认，需在产线工作台处理')];
+ if(l.pending)return ['wait','第 '+l.pending.cycle+' 批尚未结束，请在产线工作台核对'];
  if(l.armed)return ['on','等待 PLC 信号'];
  if(a.active&&a.hold)return ['wait',a.hold];
  if(a.active&&a.note)return ['wait',a.note];
@@ -141,7 +141,7 @@ $('produce').onclick=async()=>{
  const review=l.machine===1?['确认启动一号机自动生产？',
   '程序将自行开启接口。PLC 连接后自动授权，收到信号即执行八路真实联测。'+(a.print?'新批次会发送喷码数据。':'不发送喷码数据。'),
   '请确认实物、接线、限值已核对，切换板、JS320 和 CMP180 空闲并独占。',
-  '上批未确认、有待核项或喷码未核对时不会自动授权。']:['确认启动二号机自动生产？',
+  '上批未结束、有待核项或喷码未核对时不会自动授权。']:['确认启动二号机自动生产？',
   '程序将自行开启接口。PLC 连接后自动授权，收到触发即测量八路并回传真实结果。',
   '请确认接线、槽位、扫码顺序和阈值已核对，内阻仪空闲并独占，停在多路页，广播开启。',
   '上批未结束或有待核项时不会自动授权。'];

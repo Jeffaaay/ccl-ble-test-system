@@ -84,6 +84,21 @@ class PairedLine(TestCase):
         return peer("scan"), peer("plc")
 
     def ask(self, peer, good=True, **obj):
+        if obj == dict(trigger=1):
+            peer.send("1")
+            if not good:
+                with self.assertRaises(TimeoutError):
+                    peer.recv(timeout=.15)
+                from time import monotonic, sleep
+                deadline = monotonic() + 5
+                while self.get("state")["busy"] and monotonic() < deadline:
+                    sleep(.02)
+                with self.assertRaises(TimeoutError):
+                    peer.recv(timeout=.05)
+                return
+            wire = peer.recv(timeout=6)
+            self.assertRegex(wire, r"^[01]{8}\Z")
+            return dict(results=list(map(int,wire)))
         peer.send(json.dumps(obj))
         data = json.loads(peer.recv(timeout=6))
         self.assertIs(data["ok"], good, data)
@@ -97,10 +112,10 @@ class PairedLine(TestCase):
         scanner, plc = self.endpoints()
         self.feed(scanner, 1, 17)
         self.action("arm")
-        first = self.ask(plc, trigger_id="first", trigger=1)
+        first = self.ask(plc, trigger=1)
         self.assertEqual(first["results"], [1, 0, 0, 0, 0, 0, 0, 1])
         self.hp.data = scan(1)
-        second = self.ask(plc, trigger_id="second", trigger=1)
+        second = self.ask(plc, trigger=1)
         self.assertEqual(second["results"], [1, 1, 0, 0, 0, 0, 0, 0])
         self.assertEqual(self.hp.commands, HP_COMMANDS * 2)
         self.assertEqual(self.get("state")["latest"]["state"], "ACK")
@@ -117,7 +132,7 @@ class PairedLine(TestCase):
             line.deliver(gateway, reply, send)
             finished.set()
         with patch.object(line.gateway, "_deliver", delay):
-            plc.send(json.dumps(dict(trigger=1, trigger_id="lost")))
+            plc.send("1")
             try:
                 self.assertTrue(entered.wait(3))
                 plc.close()
@@ -130,12 +145,12 @@ class PairedLine(TestCase):
         self.assertEqual(state["waiting"], 8)
         self.assertIn("发送中断", state["message"])
         self.action("arm", 400)
-        self.action("ack", trigger_id="lost")
+        self.action("ack", trigger_id=state["latest"]["trigger_id"])
         self.assertEqual(self.hp.commands, HP_COMMANDS)
 
     def test_pair_mapping_limits_ack_and_restart(self):
         scanner, plc = self.endpoints()
-        trigger = dict(trigger_id="LINE-001", trigger=1)
+        trigger = dict(trigger=1)
         self.ask(plc, False, **trigger)
         self.action("arm")
         self.action("save", 400, config=self.config)
@@ -146,11 +161,8 @@ class PairedLine(TestCase):
         self.ask(plc, False, **trigger)
         self.assertFalse(self.hp.commands)
         self.feed(scanner, 8, 10)
-        self.ask(plc, False, trigger_id="BAD", trigger=True)
         reply = self.ask(plc, **trigger)
-        self.assertEqual(reply["state"], "RESULT")
         self.assertEqual(reply["results"], [1, 0, 0, 0, 0, 0, 0, 1])
-        self.assertEqual(self.ask(plc, **trigger)["state"], "ACK")
         self.assertEqual(self.hp.commands, HP_COMMANDS)
         state = self.get("state")
         self.assertEqual(state["waiting"], 1)
@@ -167,8 +179,7 @@ class PairedLine(TestCase):
         self.assertEqual(len(csv_rows), 10)
         self.assertEqual(csv_rows[1][3:5], ["A1","B1"])
         self.assertEqual(csv_rows[1][11:13], ["PASS","0"])
-        self.ask(plc, False, trigger_id="LINE-001", ack=[1]*8)
-        self.ask(plc, False, trigger_id="LINE-002", trigger=1)
+        self.ask(plc, False, trigger=1)
         self.action("close")
         self.assertFalse(self.get("state")["armed"])
         self.desk.shutdown()
@@ -179,9 +190,7 @@ class PairedLine(TestCase):
         self.assertEqual(self.state["config"], self.config)
         self.assertEqual(self.state["latest"]["rows"], rows)
         scanner, plc = self.endpoints()
-        self.assertEqual(self.ask(plc, **trigger)["state"], "ACK")
-        self.assertEqual(self.ask(plc, trigger_id="LINE-001", ack=reply["results"])["state"], "ACK")
-        self.assertEqual(self.ask(plc, **trigger)["state"], "ACK")
+        self.ask(plc, False, **trigger)
         self.assertEqual(self.hp.commands, HP_COMMANDS)
 
     def test_missing_duplicate_and_single_channel_fail_but_stale_scan_blocks_results(self):
@@ -192,32 +201,29 @@ class PairedLine(TestCase):
         self.feed(scanner, 2, 8)
         self.ask(scanner, scan_id="d", qr1="B2", qr2="B8")
         self.action("arm")
-        res = self.ask(plc, trigger_id="NA", trigger=1)
-        self.assertEqual(res["state"], "RESULT")
+        res = self.ask(plc, trigger=1)
         self.assertEqual(res["results"], [1, 1, 0, 0, 0, 0, 0, 1])
         self.assertTrue(self.get("state")["armed"])
-        self.ask(plc, False, trigger_id="NA", ack=[0]*8)
-        self.assertEqual(self.ask(plc, trigger_id="NA", ack=res["results"])["state"], "ACK")
+        self.assertEqual(self.get("state")["latest"]["state"], "ACK")
         self.feed(scanner, 9, 17)
-        stale = self.ask(plc, trigger_id="stale", trigger=1)
-        self.assertEqual(stale["state"], "HOLD")
-        self.assertEqual(stale["hold"], list(range(1, 9)))
-        self.assertNotIn("results", stale)
+        self.ask(plc, False, trigger=1)
+        stale = self.get("state")["latest"]
+        self.assertEqual(stale["state"], "DONE")
+        self.assertEqual([r["slot"] for r in stale["rows"] if r["status"] == "HOLD"], list(range(1, 9)))
+        self.assertTrue(all(r["code"] is None for r in stale["rows"]))
         self.assertFalse(self.get("state")["armed"])
-        self.ask(plc, False, trigger_id="stale", ack=[1]*8)
         self.action("arm", 400)
-        self.action("ack", trigger_id="stale")
+        self.action("ack", trigger_id=stale["trigger_id"])
         self.action("arm")
         self.hp.data = scan(1).replace(b"+2.000E-3", b"+1.000E+10")
         self.feed(scanner, 17, 25)
-        error = self.ask(plc, trigger_id="bad", trigger=1)
-        self.assertEqual(error["state"], "RESULT")
+        error = self.ask(plc, trigger=1)
         self.assertEqual(error["results"], [1, 1, 0, 0, 0, 0, 0, 1])
         rows = self.get("state")["latest"]["rows"]
         self.assertEqual([r["code"] for r in rows], error["results"])
         self.assertEqual(rows[-1]["status"], "FAIL")
         self.assertIsNone(rows[-1]["mohm"])
-        self.assertEqual(self.ask(plc, trigger_id="bad", ack=error["results"])["state"], "ACK")
+        self.assertEqual(self.get("state")["latest"]["state"], "ACK")
         self.assertEqual(self.hp.commands, HP_COMMANDS*3)
 
     def test_settings_and_scan_validation(self):
@@ -253,7 +259,7 @@ class PairedLine(TestCase):
         self.feed(scanner)
         with (self.root/desk.M23).open("a") as f:
             f.write(" ")
-        self.ask(plc, False, trigger=1, trigger_id="changed")
+        self.ask(plc, False, trigger=1)
         self.assertFalse(self.get("state")["armed"])
         self.assertFalse(self.hp.commands)
 
@@ -269,10 +275,10 @@ class PairedLine(TestCase):
         keys = [str(i) for i in range(1, 10)]
         for key in keys:
             line.receive(line.gateway, "scan", dict(scan_id=key, qr1="a"+key, qr2="b"+key))
-        with self.assertRaisesRegex(ValueError, "扫码事件顺序"):
+        with self.assertRaisesRegex(ValueError, "启动信号"):
             line.receive(line.gateway, "plc", dict(trigger=1, trigger_id="t", scan_ids=keys[1:]))
         self.assertFalse(self.hp.commands)
-        result = line.receive(line.gateway, "plc", dict(trigger=1, trigger_id="t", scan_ids=keys[:8]))
+        result = line.receive(line.gateway, "plc", dict(trigger=1))
         self.assertEqual(result["state"], "RESULT")
         self.assertEqual(self.hp.commands, HP_COMMANDS)
         self.assertEqual(self.get("state")["waiting"], 1)

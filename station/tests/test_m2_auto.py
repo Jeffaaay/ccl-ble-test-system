@@ -114,6 +114,10 @@ class AutoProduction(TestCase):
 
     def exchange(self, plc, sent, expected):
         plc.sendall(sent)
+        if expected is None:
+            from select import select
+            self.assertFalse(select([plc], [], [], .15)[0])
+            return
         got = b""
         while len(got) < len(expected):
             chunk = plc.recv(len(expected) - len(got))
@@ -196,7 +200,7 @@ class AutoProduction(TestCase):
             self.assertEqual((self.state["armed"], self.state["auto"]["hold"]), (False, m2_line.AUTO_PAUSED))
             sleep(.4)
             self.assertFalse(self.api("state")["armed"])
-            self.exchange(plc, b"1", b"LOCK")
+            self.exchange(plc, b"1", None)
             self.act("auto_start")
             self.armed()
 
@@ -230,7 +234,7 @@ class AutoProduction(TestCase):
         plc = self.client()
         self.armed()
         self.hp.data = scan().replace(b",08", b",07")
-        self.exchange(plc, b"1", b"HOLD")
+        self.exchange(plc, b"1", None)
         held = self.until(lambda s: not s["busy"] and s["latest"]["state"] == "DONE", "batch not on hold")
         self.assertFalse(held["armed"])
         state = self.until(lambda s: "尚未结束" in s["auto"]["note"], "no reason shown")

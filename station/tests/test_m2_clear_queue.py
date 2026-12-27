@@ -3,7 +3,6 @@
 import csv
 from datetime import date, timedelta
 import io
-import json
 from threading import Event
 from unittest import TestCase
 from unittest.mock import patch
@@ -136,9 +135,8 @@ class ClearQueue(TestCase):
             release.wait(5)
             return measure(*args, **kwargs)
 
-        request = dict(trigger_id="batch-1", trigger=1)
         with patch.object(m2_line, "measure", side_effect=delayed):
-            plc.send(json.dumps(request))
+            plc.send("1")
             try:
                 self.assertTrue(entered.wait(2))
                 self.state = self.get("state")
@@ -147,14 +145,13 @@ class ClearQueue(TestCase):
                 self.clear(400)
             finally:
                 release.set()
-            result = json.loads(plc.recv(timeout=6))
-        self.assertEqual(result["results"], [1, 0, 0, 0, 0, 0, 0, 1])
+            self.assertEqual(plc.recv(timeout=6), "10000001")
         self.action("close")
         self.assertFalse(self.state["armed"])
         self.assertEqual(self.state["latest"]["state"], "ACK")
         self.assertEqual(self.get("state")["waiting"], 3)
         _, plc = self.endpoints()
-        self.assertEqual(self.ask(plc, **request)["state"], "ACK")
+        self.ask(plc, False, trigger=1)
         self.action("close")
         measured = self.state["latest"]
         day = self.state["today"]

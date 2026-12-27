@@ -23,6 +23,8 @@ class SocketTest(TestCase):
 
         def handle(role, data):
             self.calls.append((role, data))
+            if role == "plc":
+                return dict(state="RESULT", results=[0]*8)
             if data.get("fail") == "input":
                 raise ValueError("缺少条码")
             if data.get("fail") == "private":
@@ -31,7 +33,7 @@ class SocketTest(TestCase):
                 return {"number": float("nan")}
             return dict(ok=True, role=role, data=data)
 
-        self.gateway = Gateway(handle)
+        self.gateway = Gateway(handle, deliver=lambda gw, result, send: send(True))
         self.addCleanup(self.gateway.stop)
 
     def open(self, role="scan", *, token=None, path=None, headers=None, **kwargs):
@@ -96,13 +98,15 @@ class SocketTest(TestCase):
         self.gateway.start()
         with self.open() as scan, self.open("plc") as plc:
             self.assertEqual(ask(scan, '{"code":"电芯"}'), dict(ok=True, role="scan", data={"code":"电芯"}))
-            self.assertEqual(ask(plc, '{"slot":3}'), dict(ok=True, role="plc", data={"slot":3}))
+            plc.send("1")
+            self.assertEqual(plc.recv(timeout=2), "00000000")
             self.assertTrue(self.gateway.state()["scan"])
             self.assertTrue(self.gateway.state()["plc"])
             self.rejected(409)
             self.rejected(409, role="plc")
             self.assertTrue(ask(scan, "{}")["ok"])
-            self.assertTrue(ask(plc, "{}")["ok"])
+            plc.send("1")
+            self.assertEqual(plc.recv(timeout=2), "00000000")
         deadline = monotonic() + 2
         while (self.gateway.state()["plc"] or self.gateway.state()["scan"]) and monotonic() < deadline:
             sleep(.01)
@@ -137,7 +141,29 @@ class SocketTest(TestCase):
             self.gateway.stop()
             self.gateway.start("127.0.0.1", port)
         with self.open("plc") as plc:
-            self.assertEqual(ask(plc, "{}")["role"], "plc")
+            plc.send("1")
+            self.assertEqual(plc.recv(timeout=2), "00000000")
+
+    def test_plc_busy_does_not_queue_a_second_measurement(self):
+        entered, release = threading.Event(), threading.Event()
+        def blocking(role, data):
+            self.calls.append((role, data))
+            entered.set()
+            release.wait(4)
+            return dict(state="RESULT", results=[0]*8)
+        self.gateway = Gateway(blocking, deliver=lambda gw, result, send: send(True))
+        self.addCleanup(self.gateway.stop)
+        self.gateway.start()
+        with self.open("plc") as plc:
+            try:
+                plc.send("1")
+                self.assertTrue(entered.wait(2))
+                plc.send("1")
+                with self.assertRaises(ConnectionClosed):
+                    plc.recv(timeout=2)
+            finally:
+                release.set()
+        self.assertEqual(self.calls, [("plc", {"trigger": 1})])
 
     def test_json_and_handler_errors(self):
         self.gateway.start()
@@ -166,13 +192,15 @@ class SocketTest(TestCase):
 
         def blocking(role, data):
             self.calls.append((role, data))
+            if role == "plc":
+                return dict(state="RESULT", results=[1]*8)
             if data.get("block"):
                 entered.set()
                 release.wait(6)
                 finished.set()
             return dict(ok=True, role=role)
 
-        self.gateway = Gateway(blocking)
+        self.gateway = Gateway(blocking, deliver=lambda gw, result, send: send(True))
         self.addCleanup(self.gateway.stop)
         self.addCleanup(release.set)
         self.gateway.start()
@@ -181,7 +209,8 @@ class SocketTest(TestCase):
             scan.send('{"block":true}')
             self.assertTrue(entered.wait(2))
             scan.send('{"queued":true}')
-            self.assertTrue(ask(plc, "{}")["ok"])
+            plc.send("1")
+            self.assertEqual(plc.recv(timeout=2), "11111111")
             self.gateway.stop()
             self.assertFalse(finished.is_set())
             self.assertFalse(self.gateway.state()["running"])
@@ -197,4 +226,4 @@ class SocketTest(TestCase):
                 self.assertTrue(finished.wait(2))
                 self.assertTrue(ask(current, "{}")["ok"])
                 self.assertTrue(self.gateway.state()["scan"])
-            self.assertEqual(self.calls, [("scan", {"block": True}), ("plc", {}), ("scan", {})])
+            self.assertEqual(self.calls, [("scan", {"block": True}), ("plc", {"trigger": 1}), ("scan", {})])

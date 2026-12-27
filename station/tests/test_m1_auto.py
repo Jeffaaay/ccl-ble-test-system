@@ -66,10 +66,18 @@ class AutoProduction(TestCase):
     def armed(self):
         return self.until(lambda s: s["armed"], "not authorised")
 
-    def batch(self, plc, ack=True):
+    def interrupt_send(self, plc):
+        gw = self.d.line.gateway
+        def interrupt(gateway, reply, send):
+            self.d.line.deliver(gateway, reply, lambda allowed: send(False))
+        with patch.object(gw, "_deliver", interrupt):
+            plc.sendall(b"1")
+            self.until(lambda s: s["pending"] and not s["armed"], "missing pending batch")
+            tcp.TcpWorkbench.quiet(self, plc)
+
+    def batch(self, plc):
         self.exchange(plc, b"1", TEXT)
-        if ack:
-            self.exchange(plc, b"ACK" + TEXT, b"ACK")
+        self.assertIsNone(self.api("state")["pending"])
 
     def test_off_by_default_and_old_settings_files_stay_off(self):
         self.assertIs(self.state["config"]["auto_production"], False)
@@ -174,18 +182,19 @@ class AutoProduction(TestCase):
         self.until(lambda s: s["gateway"]["running"], "service not opened")
         plc = self.client()
         self.armed()
-        self.batch(plc, ack=False)
+        self.interrupt_send(plc)
         plc.close()
         self.until(lambda s: not s["armed"] and not s["gateway"]["plc"], "still authorised after the disconnect")
         again = self.client()
-        self.until(lambda s: "尚未确认" in s["auto"]["note"], "no note about the open batch")
+        self.until(lambda s: "尚未结束" in s["auto"]["note"], "no note about the open batch")
         sleep(.3)
         self.assertFalse(self.api("state")["armed"])
-        self.exchange(again, b"1", b"LOCK")
-        # The existing button authorises the replay; afterwards production continues by itself.
+        again.sendall(b"1")
+        tcp.TcpWorkbench.quiet(self, again)
         self.state = self.api("state")
-        self.act("arm", session=self.state["gateway"]["session"])
-        self.batch(again)
+        self.act("arm", 400, session=self.state["gateway"]["session"])
+        self.act("reset", trigger_id=self.state["pending"]["trigger_id"])
+        self.armed()
         self.assertEqual(self.measure.call_count, 1)
         self.batch(again)
         self.assertEqual(self.measure.call_count, 2)
@@ -196,12 +205,12 @@ class AutoProduction(TestCase):
         self.until(lambda s: s["gateway"]["running"], "service not opened")
         plc = self.client()
         self.armed()
-        self.batch(plc, ack=False)
+        self.interrupt_send(plc)
         plc.close()
         self.restart()
         self.until(lambda s: s["gateway"]["running"], "service not opened")
         self.client()
-        self.until(lambda s: "尚未确认" in s["auto"]["note"], "no note about the open batch")
+        self.until(lambda s: "尚未结束" in s["auto"]["note"], "no note about the open batch")
         self.assertFalse(self.state["armed"])
         self.assertEqual(self.measure.call_count, 1)
 
@@ -218,7 +227,7 @@ class AutoProduction(TestCase):
         sleep(.3)
         state = self.api("state")
         self.assertFalse(state["armed"])
-        self.assertIn("尚未确认", state["auto"]["note"])
+        self.assertIn("尚未结束", state["auto"]["note"])
         self.measure.return_value = (ws.rows(), "M1-simulated", 2500)
         self.state = state
         self.act("reset", trigger_id=state["pending"]["trigger_id"])
@@ -234,7 +243,8 @@ class AutoProduction(TestCase):
         self.assertEqual(self.state["auto"]["hold"], m1_line.AUTO_PAUSED)
         sleep(.3)
         self.assertFalse(self.api("state")["armed"])
-        self.exchange(plc, b"1", b"LOCK")
+        plc.sendall(b"1")
+        tcp.TcpWorkbench.quiet(self, plc)
         self.state = self.api("state")
         self.act("auto_start")
         self.armed()

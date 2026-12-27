@@ -21,7 +21,6 @@ from .station import dump
 
 SLOTS = list(range(1, 9))
 PRINTER_DEFAULT = dict(printer_host="192.168.8.66", printer_port=TCP_PORT)
-# verify_rf: the RF port of the ninth path. verify_notify: also tell the PLC each re-check result.
 NINTH_DEFAULT = dict(verify_rf=inspection.VERIFY, verify_notify=False)
 # auto_production: once started, the workbench opens the service and authorises the PLC by itself.
 # auto_print: that authorisation also sends print jobs. Both stay off until enabled on this PC.
@@ -47,7 +46,8 @@ def validate_config(config, *, required=True):
     verify_tcp.validate(config)
     inspection.verify_port(config["verify_rf"])
     if type(config["verify_notify"]) is not bool:
-        raise ValueError("请选择复核结果是否通知 PLC")
+        raise ValueError("复核通知旧配置无效")
+    config["verify_notify"] = False
     if type(config["auto_production"]) is not bool or type(config["auto_print"]) is not bool:
         raise ValueError("请选择是否启用自动生产")
     if config["auto_print"] and not config["auto_production"]:
@@ -214,7 +214,7 @@ class Line:
             if result["state"] == "RESULT" and batch["config"].get("manual"):
                 self.store.ack(batch["trigger_id"], result["results"])
             else:
-                self.message = "上批待核对或等待 PLC 确认"
+                self.message = "上批未结束，请核对实物及 PLC 接收记录后复位"
         self.exit = threading.Event()
         self.publisher = threading.Thread(target=self._publish, daemon=True, name="M1-CSV")
         self.publisher.start()
@@ -296,7 +296,7 @@ class Line:
         pending = self.store.active()
         if pending:
             # A result the PLC has not confirmed, or a batch on hold: a person checks the parts first.
-            raise ValueError(f"第 {pending['cycle']} 批尚未确认。请核对原件未移动，在本机授权或复位后继续")
+            raise ValueError(f"第 {pending['cycle']} 批尚未结束。请核对原件和 PLC 记录，在本机复位后继续")
         if not (network["plc"] and network["connection"]):
             self.auto_note = ""
             self.message = "自动生产：服务已开启，等待 PLC 连接"
@@ -399,9 +399,9 @@ class Line:
         if active:
             plc_tcp.check_change(active["config"], self.config, active)
         if plc_tcp.is_tcp(self.config):
-            plc = plc_tcp.TcpGateway(self.receive, self.config)
+            plc = plc_tcp.TcpGateway(self.receive, self.config, deliver=self.deliver)
         else:
-            plc = Gateway(lambda role, obj: self.receive(plc, role, obj), roles=("plc",), accept_one=True)
+            plc = Gateway(lambda role, obj: self.receive(plc, role, obj), roles=("plc",), deliver=self.deliver)
         if self.config["verify_protocol"] == "tcp":
             ip = self.config["verify_ip"]
             verify = verify_tcp.VerifyGateway(self.receive, ip) if ip else None
@@ -441,7 +441,15 @@ class Line:
             if self.armed:
                 raise ValueError("请先撤销触发授权")
             self._printer_ready()
-            self.store.reset(identifier(data["trigger_id"]))
+            key = identifier(data["trigger_id"])
+            batch = self.store.active()
+            if not batch or batch["trigger_id"] != key or batch["state"] != "DONE":
+                raise ValueError("请核对本机待处理批号")
+            result = response(batch)
+            if result["state"] == "RESULT":
+                self.store.ack(key, result["results"])
+            else:
+                self.store.reset(key)
             self.message = "已核对复位，原待核记录保留"
             self.stamp = uuid4().hex
             return
@@ -545,7 +553,7 @@ class Line:
         if not manual and (not self._network()["running"] or not self.armed):
             raise ValueError("请先在本机授权触发")
         if self.worker or d.panel.busy or (d.job and d.job.busy):
-            raise ValueError("仪器忙，保持工件位置，稍后原号重试")
+            raise ValueError("仪器忙，请保持工件位置并核对本批")
         self._printer_ready()
         self._current()
 
@@ -566,34 +574,9 @@ class Line:
                         return dict(state="LOCK")
                     if self.worker or d.panel.busy or (d.job and d.job.busy):
                         return dict(state="BUSY")
-                    self._current()
-                if "ack" in obj:
-                    if set(obj) != {"trigger_id", "ack"}:
-                        raise ValueError("请发触发号与八个确认值")
-                    key = identifier(obj["trigger_id"])
-                    batch = self.store.batch(key)
-                    if not batch or batch["config"].get("manual"):
-                        raise ValueError("未找到此 PLC 批次")
-                    self.store.ack(key, obj["ack"])
-                    if batch["state"] == "DONE":
-                        self.message = f"PLC 已确认第 {batch['cycle']} 批的八个结果"
-                    return dict(ok=True, trigger_id=key, cycle=batch["cycle"], state="ACK")
-                if type(obj.get("trigger")) is not int or obj["trigger"] != 1:
+                if obj != {"trigger": 1} or type(obj["trigger"]) is not int:
                     raise ValueError("启动信号必须为数字 1")
-                if set(obj) == {"trigger"}:
-                    current = self.store.active()
-                    if current and not current["trigger_id"].startswith("single."):
-                        raise ValueError("请先处理上批，勿混用两种触发方式")
-                    key = current["trigger_id"] if current else "single." + uuid4().hex
-                elif set(obj) == {"trigger_id", "trigger"}:
-                    key = identifier(obj["trigger_id"])
-                    if key.startswith(("single.", "manual.")):
-                        raise ValueError("触发号使用了保留前缀")
-                else:
-                    raise ValueError("请核对 PLC 触发字段")
-                existing = self.store.batch(key)
-                if existing:
-                    return response(existing)
+                key = "single." + uuid4().hex
                 worker = self.start_batch(key)
             else:
                 key = validate_check(obj)
@@ -618,6 +601,26 @@ class Line:
                 return respond(reply)
             return response(self.store.batch(key))
 
+    def deliver(self, gateway, reply, send):
+        with self.desk.operation_lock:
+            if gateway is not self.gateway or self.desk.closing:
+                return
+            try:
+                active = self.store.active()
+                allowed = self.armed and active is not None and response(active) == reply
+                if not send(allowed):
+                    self._disarm()
+                    self.message = "发送中断，请核对原八件、喷码及 PLC 记录后在本机复位"
+                    return
+                self.store.ack(reply["trigger_id"], reply["results"])
+                self.message = self.message.replace("待发送八位结果", "八位结果已发出，本批已结束")
+            except Exception as exc:
+                self._disarm()
+                self.message = "发送或记录异常，请核对本批及 PLC，禁止重发"
+                self._auto_stop(self.message, fatal=True)
+                print(f"M1 {reply['cycle']} 发送或保存状态失败 {exc}", flush=True)
+                raise
+
     def _run(self, target, *args):
         self.stop.clear()
         self.stamp = uuid4().hex
@@ -635,7 +638,7 @@ class Line:
         self._admit(manual)
         cfg = self._ready()
         if self.store.active():
-            raise ValueError("请先核对上批或等待 PLC 确认")
+            raise ValueError("请先核对上批实物及 PLC 接收记录并复位")
         panel = self.desk.panel
         cycle = max(panel.next_cycle, self.store.max_cycle() + 1)
         while (panel.results / "batches" / f"M1-{cycle}").exists():
@@ -674,8 +677,6 @@ class Line:
                         raise ValueError("本次喷码授权已失效")
                     batch = self.store.stage_print(key, rows, folder, elapsed)
                     self.message = f"第 {cycle} 批测量完成，等待八个喷码回执"
-                # Keep the batch BUSY until all receipts are durable. Neither
-                # an ACK nor a replay can issue another job while we wait.
                 self.printer.send_batch(batch, config["printer_host"], config["printer_port"], self.print_stop)
             except (Exception, SystemExit) as exc:
                 print(f"M1 {cycle} 喷码未确认 {exc}", flush=True)
@@ -695,12 +696,12 @@ class Line:
                     self.store.ack(key, result["results"])
                     self.message = "本机联测完成，未向 PLC 或喷码机发送数据"
                 elif unmeasured:
-                    self.message = "八槽均未测到有效数据，整批未喷码，结果 11111111，等待 PLC 确认"
+                    self.message = "八槽均未测到有效数据，整批未喷码，结果 11111111，待发送八位结果"
                 elif any(r.get("acquisition_ng") for r in rows):
-                    self.message = ("未测到的槽位判 NG，已发送跳过指令，等待 PLC 确认" if should_print
-                                    else "未测到的槽位判 NG，等待 PLC 确认")
+                    self.message = ("未测到的槽位判 NG，已发送跳过指令，待发送八位结果" if should_print
+                                    else "未测到的槽位判 NG，待发送八位结果")
                 else:
-                    self.message = "八路检测完成，等待 PLC 确认"
+                    self.message = "八路检测完成，待发送八位结果"
             except Exception as exc:
                 self._disarm()
                 self.message = "批次存储异常，请停止并重启工作台核对"
@@ -719,15 +720,14 @@ class Line:
         self._admit(manual)
         batch = self.store.by_cycle(cycle)
         if not batch or batch["state"] != "ACK" or any(r["status"] == "HOLD" for r in batch["rows"]):
-            raise ValueError("请提供已确认且无待核项的首测批次")
+            raise ValueError("请提供已结束且无待核项的首测批次")
         row = batch["rows"][slot-1]
         if row["slot"] != slot or row["status"] != "PASS" or not row["tag_id"]:
             raise ValueError("该位置无合格首测记录，禁止复核放行")
         port = inspection.verify_port(self.config["verify_rf"], self.desk.panel.cfg)
-        # Fixed when the request is admitted: the port, and whether the PLC is told the outcome.
         # A manual re-check runs with the service closed and never reaches the PLC.
         record = dict(obj, state="BUSY", tag_id="", expected=row["tag_id"], reason="正在复核", folder="",
-                      port=port, notify=bool(self.config["verify_notify"]) and not manual)
+                      port=port, notify=False)
         self.store.save_verification(record)
         self.message = f"{port} 复核第 {cycle} 批位置 {slot}"
         try:
@@ -735,26 +735,6 @@ class Line:
         except RuntimeError as exc:
             self.store.save_verification(dict(record, state="HOLD", reason="无法启动复核"))
             raise ValueError("复核未启动，请核对工作台") from exc
-
-    def _notify_plc(self, record):
-        """Tell the authorised PLC connection the outcome of one re-check. Never raises.
-
-        Sent once, after the record is stored. The PLC must treat a missing notice as "do not
-        release". The message format still has to be agreed with the PLC side (docs/M1-WebSocket.md).
-        """
-        try:
-            gateway = self.gateway
-            # _network() withdraws the authorisation when the PLC connection is gone or was replaced.
-            if gateway is None or not self._network()["plc"] or not self.armed:
-                return False
-            if plc_tcp.is_tcp(self.config):
-                wire = plc_tcp.verify_notice(record, self.config["plc_protocol"] == "tcp_binary")
-                note = f"已通知复核结果 · 位置 {record['slot']} {record['state']}"
-                return gateway.notify(self.plc_session, wire, note)
-            return gateway.notify("plc", dict(verify=verification_reply(record)))
-        except Exception as exc:
-            print(f"M1 复核结果通知 PLC 失败 {exc}", flush=True)
-            return False
 
     def check(self, record):
         port = record["port"]
@@ -776,9 +756,6 @@ class Line:
                     record.update(state="HOLD", reason="复核中断，需核对实物")
                 self.store.save_verification(record)
                 self.message = record["reason"]
-                if record["notify"]:
-                    sent = self._notify_plc(record)
-                    self.message += "，已通知 PLC" if sent else "，未能通知 PLC，按未放行处理"
             except Exception as exc:
                 self.message = "复核存储失败，请先核对实物与存储"
                 self._disarm()
