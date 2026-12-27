@@ -102,6 +102,9 @@ class Inspection(TestCase):
         self.assertEqual(rows[5]["reason"], "电压越限")
         self.assertEqual(rows[0]["power_dbm"], {"37": -12, "38": -12, "39": -12})
         self.assertEqual(rows[0]["peak_power_dbm"]["39"], -9.5)
+        # The three frequency readings of each channel travel with the slot result.
+        for row in rows:
+            self.assertEqual(row["freq_khz"], {ch: dict(accuracy=5.0, drift=2.0, offset=3.0) for ch in ("37", "38", "39")})
         self.assertAlmostEqual(rows[0]["volts"], 3.03, places=5)
         self.assertAlmostEqual(rows[0]["ohms"], 5, places=3)
         self.assertEqual(self.report["inspection"]["rows"], rows)

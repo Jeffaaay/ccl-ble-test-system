@@ -9,6 +9,7 @@ from threading import Barrier, Event
 from unittest import TestCase
 from unittest.mock import patch
 
+from ccl import m1_store as store
 from ccl.m1_store import Store
 
 
@@ -218,6 +219,23 @@ class M1Store(TestCase):
                                            "路径衰减(dB)", "原始记录")],
                          ["-13.1", "-10.1", "2.7", "-9", "8.5", "M1-31"])
         self.assertEqual(db.verification("V1")["qr"], "@CMD")
+
+    def test_frequency_readings_fill_the_last_nine_report_columns(self):
+        rows = measurements()
+        rows[0]["freq_khz"] = {"37": dict(accuracy=5.5, drift=-2.25, offset=3.0), "38": dict(accuracy=6.5),
+                               "39": dict(accuracy=7.5, drift=1.0, offset=-4.0)}
+        self.store.begin("A", 1, dict(CONFIG))
+        self.store.finish("A", rows)
+        with io.StringIO(self.store.csv(DAY).decode("utf-8-sig"), newline="") as stream:
+            head, first, second = list(csv.reader(stream))[:3]
+        self.assertEqual(len(head), len(first))
+        self.assertEqual(head[:41], list(store._HEADER[:41]))
+        self.assertEqual(head[41:], ["频率准确度37(kHz)", "频率准确度38(kHz)", "频率准确度39(kHz)", "频率漂移37(kHz)",
+                                    "频率漂移38(kHz)", "频率漂移39(kHz)", "频偏37(kHz)", "频偏38(kHz)", "频偏39(kHz)"])
+        self.assertEqual(first[41:], ["5.5", "6.5", "7.5", "-2.25", "", "1.0", "3.0", "", "-4.0"])
+        # A record saved before v0.4.22 has no frequency readings: the columns stay empty.
+        self.assertEqual(second[41:], [""] * 9)
+        self.assertEqual(self.store.latest()["rows"][0]["freq_khz"]["39"], dict(accuracy=7.5, drift=1.0, offset=-4.0))
 
     def test_pages_keep_batches_together_and_database_isolated(self):
         self.store = Store(self.root, deferred=True)

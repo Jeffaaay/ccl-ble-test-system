@@ -25,7 +25,11 @@ _HEADER = (
     "电压取值", "电压下限(V)", "电压上限(V)", "功率下限(dBm)", "功率上限(dBm)", "参考电流(mA)",
     "表观电阻上限(Ω)", "射频限值", "手动批次", "路径衰减(dB)", "批耗时(ms)", "原始记录",
     "复核请求ID", "复核时间", "二维码", "原标签ID", "复读ID", "复核状态", "复核原因", "复核记录",
+    # Added in v0.4.22 at the end, so the columns before keep their positions.
+    "频率准确度37(kHz)", "频率准确度38(kHz)", "频率准确度39(kHz)", "频率漂移37(kHz)", "频率漂移38(kHz)",
+    "频率漂移39(kHz)", "频偏37(kHz)", "频偏38(kHz)", "频偏39(kHz)",
 )
+_FREQUENCY = ("accuracy", "drift", "offset")
 _HISTORY = """
     SELECT b.started,b.trigger_id,b.cycle,b.config,b.folder,b.elapsed_ms,s.data,
            v.data AS verification,v.updated AS checked_at
@@ -159,6 +163,13 @@ def _history(row):
                 expected=v.get("expected", ""), verify_folder=v.get("folder", ""))
 
 
+def _frequency(slot, channel):
+    """One channel's frequency readings. Records older than v0.4.22 have none."""
+    values = slot.get("freq_khz")
+    values = values.get(channel) if isinstance(values, dict) else None
+    return values if isinstance(values, dict) else {}
+
+
 def _safe(value):
     if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@", "＝", "＋", "－", "＠")):
         return "'" + value
@@ -186,6 +197,7 @@ def _write_csv(db, day, stream):
             *settings, attenuation.get(str(s["channel"])), row["elapsed_ms"],
             row["folder"], s["request_id"], s["checked_at"], s["qr"], s["expected"], s["reread"],
             s["verify_state"], s["verify_reason"], s["verify_folder"],
+            *(_frequency(s, k).get(name) for name in _FREQUENCY for k in _CHANNELS),
         )))
 
 

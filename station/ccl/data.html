@@ -57,6 +57,16 @@ td small{display:block;font:12px/1.35 "Segoe UI","Microsoft YaHei",sans-serif}
 dialog{border:1px solid var(--line);border-radius:11px;padding:0;width:min(1100px,94vw);color:var(--ink)}
 dialog::backdrop{background:#122c4066}
 #waveBox{padding:10px 16px;min-height:120px}#waveBox img{display:block;width:100%;height:auto}
+td.num,td.tight,.compact,td.code.tag{white-space:nowrap}td.code.tag{word-break:normal}
+#rf{margin:0 16px 4px;width:auto;min-width:min(620px,100%)}#rf td,#rf th{padding:5px 12px}#rf td:first-child,#rf th:first-child{padding-left:12px}
+#summary{margin-bottom:12px}#summary>summary{cursor:pointer;font-weight:600;padding:13px 16px}
+#span{padding:0 16px 13px;gap:8px 14px}#span input{width:auto;padding:6px 9px}
+#spanStatus:not(:empty){padding:0 16px 13px}
+#spanTotal{margin:0;border-block:1px solid var(--line);grid-template-columns:repeat(5,1fr)}#spanTotal dl:first-child{border-left:0}
+.cols{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,.8fr) minmax(0,1.2fr);align-items:start}
+.cols>div{min-width:0;border-left:1px solid var(--line)}.cols>div:first-child{border-left:0}
+.cols h3{padding:11px 12px 9px 15px}.cols p{padding:8px 15px 12px}
+@media(max-width:900px){.cols{grid-template-columns:minmax(0,1fr)}.cols>div{border-left:0;border-top:1px solid var(--line)}}
 @media(max-width:900px){.stats{grid-template-columns:repeat(3,1fr);gap:10px 0}}
 </style>
 <header><div class="bar">
@@ -73,6 +83,23 @@ dialog::backdrop{background:#122c4066}
   <div class="row"><span class="sub">原始记录和波形</span><span class="code" id="rawPath"></span><button class="compact" id="openRaw">打开文件夹</button></div>
  </section>
  <div class="box stats" id="today"></div>
+ <details class="box" id="summary">
+  <summary>区间汇总</summary>
+  <form class="row" id="span">
+   <label for="from">起始日期</label><input type="date" id="from" required>
+   <label for="to">结束日期</label><input type="date" id="to" required>
+   <button>汇总</button><a class="button" id="exportSpan" hidden download>导出区间 CSV</a>
+  </form>
+  <p id="spanStatus" role="status"></p>
+  <div id="spanResult" hidden>
+   <div class="stats" id="spanTotal"></div>
+   <div class="cols">
+    <div><h3>每日</h3><div class="scroller"><table><thead><tr><th>日期</th><th class="num">总数</th><th class="num">合格</th><th class="num">不合格</th><th class="num">待核</th><th class="num">合格率</th></tr></thead><tbody id="spanDays"></tbody></table></div></div>
+    <div><h3>按槽位</h3><table><thead><tr><th>槽位</th><th class="num">不合格</th><th class="num">待核</th></tr></thead><tbody id="spanSlots"></tbody></table></div>
+    <div><h3>不合格原因</h3><table><thead><tr><th>原因</th><th class="num">数量</th><th class="num">占不合格</th></tr></thead><tbody id="spanReasons"></tbody></table><p id="spanNote"></p></div>
+   </div>
+  </div>
+ </details>
  <section class="box">
   <div class="row" id="find">
    <form id="byDay"><label for="day">日期</label><input type="date" id="day" required><button>查询</button><button type="button" id="todayBtn">今天</button></form>
@@ -89,8 +116,9 @@ dialog::backdrop{background:#122c4066}
  </section>
 </main>
 <dialog id="wave" aria-labelledby="waveTitle">
- <div class="heading spread"><h2 id="waveTitle">电压波形</h2>
+ <div class="heading spread"><h2 id="waveTitle">射频读数与电压波形</h2>
   <div class="actions"><button class="compact" id="openBatch">打开本批文件夹</button><button class="compact" id="closeWave">关闭</button></div></div>
+ <table id="rf" aria-label="三频道射频读数"><thead><tr><th>频道</th><th class="num">标称功率 / dBm</th><th class="num">峰值功率 / dBm</th><th class="num">频率准确度 / kHz</th><th class="num">频率漂移 / kHz</th><th class="num">频偏 / kHz</th></tr></thead><tbody id="rfRows"></tbody></table>
  <div id="waveBox"><p id="waveStatus" role="status"></p><img id="waveImg" alt="电压波形" hidden></div>
 </dialog>
 <script>
@@ -131,7 +159,7 @@ function pick(n){
  }
  $('dbPath').textContent=m.folder;$('rawPath').textContent=m.raw;
  $('openDb').dataset.open=n===1?'m1':'m2';$('openRaw').dataset.open=n===1?'raw1':'raw23';
- $('byCycle').hidden=n!==1;$('keyLabel').textContent=n===1?'标签 ID':'二维码';
+ $('keyLabel').textContent=n===1?'标签 ID':'二维码';
  $('key').placeholder=n===1?'至少 4 位':'至少 3 个字符';
  stats('今日 · '+info.today,m.today);
  const days=$('days');days.replaceChildren();
@@ -143,20 +171,22 @@ function pick(n){
   b.onclick=()=>{$('day').value=d.day;load({day:d.day,page:1})}
  }
  $('table').hidden=$('pager').hidden=$('export').hidden=true;$('status').textContent='';
+ $('spanResult').hidden=$('exportSpan').hidden=true;$('spanStatus').textContent='';
  if(m.exists&&!m.error){$('day').value=m.days[0]?.day||info.today;load({day:$('day').value,page:1})}
+ if($('summary').open)summarize()
 }
 function head(){
  const tr=document.createElement('tr');
- const cols=machine===1?['时间 · 批号','槽位 · 射频口','标签 ID','电压 / V','表观 Ω','CH 37 / dBm','CH 38 / dBm','CH 39 / dBm','判定 / 码','原因','复核','波形']:
+ const cols=machine===1?['时间 · 批号','槽位 · 射频口','标签 ID','电压 / V','表观 Ω','CH 37 / dBm','CH 38 / dBm','CH 39 / dBm','判定 / 码','原因','复核','详情']:
   ['扫码时间','二维码 1','二维码 2','批号 · 槽位','检测时间','电压 / V','内阻 / mΩ','判定 / 码','原因'];
  for(const c of cols)el(tr,'th',c,/V|Ω|dBm/.test(c)?'num':'');
  $('head').replaceChildren(tr)
 }
 function rowM1(root,r){
- const tr=el(root,'tr'),when=el(tr,'td',(r.started||'').slice(0,19).replace('T',' '));
+ const tr=el(root,'tr'),when=el(tr,'td',(r.started||'').slice(0,19).replace('T',' '),'tight');
  el(when,'small','第 '+r.cycle+' 批');when.title=r.trigger_id||'';
- const slot=el(tr,'td',r.slot+' · '+(r.port||'—'));if(r.channel)el(slot,'small','JS 通道 '+r.channel);
- el(tr,'td',r.tag_id||'—','code');
+ const slot=el(tr,'td',r.slot+' · '+(r.port||'—'),'tight');if(r.channel)el(slot,'small','JS 通道 '+r.channel);
+ el(tr,'td',r.tag_id||'—','code tag');
  num(tr,r.volts,4);
  const ohm=num(tr,r.ohms,3);if(Number.isInteger(r.pulse_sets))el(ohm,'small',r.pulse_sets+' 组');
  for(const ch of [37,38,39]){
@@ -165,20 +195,20 @@ function rowM1(root,r){
  }
  badge(el(tr,'td'),r.status,r.code);
  el(tr,'td',r.reason||'—','sub');
- const check=el(tr,'td');
+ const check=el(tr,'td','','tight');
  if(r.verify_state){badge(check,r.verify_state);if(r.reread)el(check,'small','重读 '+r.reread)}else el(check,'small','未复核');
- const wave=el(tr,'td');
- if(r.folder){
+ const wave=el(tr,'td','','tight');
+ if(r.folder||r.freq_khz){
   const b=el(wave,'button','查看','compact');b.type='button';
   b.onclick=()=>showWave(r)
  }else el(wave,'small','未保存')
 }
 function rowM2(root,r){
  const tr=el(root,'tr');
- el(tr,'td',(r.scanned_at||'').slice(0,19).replace('T',' '));
+ el(tr,'td',(r.scanned_at||'').slice(0,19).replace('T',' '),'tight');
  el(tr,'td',r.qr1||'—','code');el(tr,'td',r.qr2||'—','code');
- const where=el(tr,'td',r.cycle==null?'—':'第 '+r.cycle+' 批 · 槽 '+r.slot);if(r.retest)el(where,'small','复测');
- el(tr,'td',(r.measured_at||'').slice(11,19)||'—');
+ const where=el(tr,'td',r.cycle==null?'—':'第 '+r.cycle+' 批 · 槽 '+r.slot,'tight');if(r.retest)el(where,'small','复测');
+ el(tr,'td',(r.measured_at||'').slice(11,19)||'—','tight');
  num(tr,r.volts,4);num(tr,r.mohm,3);
  badge(el(tr,'td'),r.status,r.code);
  el(tr,'td',r.reason||'—','sub')
@@ -223,10 +253,63 @@ async function open(target,cycle){
  }catch(e){fail(e)}
 }
 document.addEventListener('click',e=>{const t=e.target.closest('[data-open]');if(t)open(t.dataset.open)});
+let spanShown=0;
+function rate(passed,failed){const judged=passed+failed;return judged?(100*passed/judged).toFixed(1)+'%':'—'}
+function cell(tr,value,cls='num'){return el(tr,'td',value??'—',cls)}
+async function summarize(){
+ const first=$('from').value,final=$('to').value,mine=++spanShown;
+ $('spanResult').hidden=$('exportSpan').hidden=true;
+ if(!first||!final){$('spanStatus').textContent='请选择起止日期。';return}
+ $('spanStatus').textContent='汇总中…';
+ try{
+  const r=await get('/data/summary?'+new URLSearchParams({machine,from:first,to:final}));
+  if(mine!==spanShown)return;
+  if(r.missing||!r.days.length){$('spanStatus').textContent=r.missing?'本机还没有这台设备的记录。':'这段日期没有记录。';return}
+  $('spanStatus').textContent=r.limited?'不合格和待核记录较多，按槽位和按原因只统计了前 '+200000+' 条。请缩短日期范围。':'';
+  const total=$('spanTotal');total.replaceChildren();
+  for(const [name,value,cls] of [['总数',r.total.total],['合格',r.total.passed,'ok'],['不合格',r.total.failed,'ng'],['待核',r.total.hold,'review'],['合格率',rate(r.total.passed,r.total.failed),'ok']]){
+   const pair=el(total,'dl');el(pair,'dt',name);el(pair,'dd',value??'—',cls||'')
+  }
+  const days=$('spanDays');days.replaceChildren();
+  for(const d of r.days){
+   const tr=el(days,'tr');el(tr,'td',d.day,'tight');
+   cell(tr,d.total);cell(tr,d.passed);cell(tr,d.failed);cell(tr,d.hold);cell(tr,rate(d.passed,d.failed))
+  }
+  const slots=$('spanSlots');slots.replaceChildren();
+  for(const s of r.slots){const tr=el(slots,'tr');el(tr,'td','槽 '+s.slot);cell(tr,s.failed);cell(tr,s.hold)}
+  const reasons=$('spanReasons');reasons.replaceChildren();
+  for(const x of r.reasons){
+   const tr=el(reasons,'tr');el(tr,'td',x.name);cell(tr,x.count);
+   cell(tr,r.total.failed?(100*x.count/r.total.failed).toFixed(1)+'%':'—')
+  }
+  $('spanNote').textContent=r.reasons.length?'一片可同时计入多个原因。'+(machine===2?'不含调试复测。':''):'这段日期没有不合格记录。';
+  $('spanResult').hidden=false;$('exportSpan').hidden=false;
+  $('exportSpan').href='/data/export?'+new URLSearchParams({machine,from:r.first,to:r.last})
+ }catch(e){if(mine===spanShown){$('spanStatus').textContent='';fail(e)}}
+}
+$('span').onsubmit=e=>{e.preventDefault();summarize()};
+$('summary').ontoggle=()=>{
+ if(!$('summary').open||!info)return;
+ if(!$('to').value){
+  const end=new Date(info.today+'T00:00:00'),start=new Date(end);start.setDate(end.getDate()-6);
+  const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+  $('to').value=info.today;$('from').value=iso(start)
+ }
+ summarize()
+};
 let waveRow=null;
 function showWave(r){
- waveRow=r;$('waveTitle').textContent='电压波形 · 第 '+r.cycle+' 批 · 槽 '+r.slot+(r.tag_id?' · '+r.tag_id:'');
- const img=$('waveImg');img.hidden=true;$('waveStatus').textContent='读取中…';
+ waveRow=r;$('waveTitle').textContent='第 '+r.cycle+' 批 · 槽 '+r.slot+(r.channel?' · JS 通道 '+r.channel:'')+(r.tag_id?' · '+r.tag_id:'');
+ const rf=$('rfRows');rf.replaceChildren();
+ for(const ch of [37,38,39]){
+  const tr=el(rf,'tr'),f=r.freq_khz?.[ch]||{};el(tr,'td','CH '+ch);
+  num(tr,r.power_dbm?.[ch],2);num(tr,r.peak_power_dbm?.[ch],2);
+  for(const key of ['accuracy','drift','offset'])num(tr,f[key],2)
+ }
+ $('openBatch').hidden=!r.folder;
+ const img=$('waveImg');img.hidden=true;
+ if(!r.folder){$('waveStatus').textContent='这一片没有保存电压波形。';img.removeAttribute('src');$('wave').showModal();return}
+ $('waveStatus').textContent='读取中…';
  img.onload=()=>{img.hidden=false;$('waveStatus').textContent=''};
  img.onerror=()=>{img.hidden=true;$('waveStatus').textContent='这一片没有保存电压波形。'};
  img.src='/data/wave?'+new URLSearchParams({cycle:r.cycle,slot:r.slot});

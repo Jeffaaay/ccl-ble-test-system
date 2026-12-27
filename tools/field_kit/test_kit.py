@@ -44,8 +44,10 @@ class FieldKit(unittest.TestCase):
                         self.assertEqual(src.read(name), z.read(f"CCL-Field/{role}/{child}"))
 
     def test_each_launcher_runs_its_own_command_by_default(self):
-        expected = {"启动测试": "web", "启动排查": "manual", "调试工具": "menu", "启动一号机产线": "produce", "打开测试数据": "data"}
-        commands = {"web": "desk", "manual": "desk --no-open", "menu": "", "produce": "desk --produce", "data": "data-folder"}
+        expected = {"启动测试": "web", "启动排查": "manual", "调试工具": "menu", "启动一号机产线": "produce",
+                    "启动二号机产线": "produce2", "打开测试数据": "data"}
+        commands = {"web": "desk", "manual": "desk --no-open", "menu": "", "produce": "desk --produce",
+                    "produce2": "desk --produce --machine 2", "data": "data-folder"}
         with ZipFile(self.archive) as z:
             for name, action in expected.items():
                 code = z.read(f"CCL-Field/{name}.cmd").decode("ascii")
@@ -98,7 +100,8 @@ class FieldKit(unittest.TestCase):
             station = base / "Station"
             station.mkdir()
             for name, command in (("启动测试.cmd", "desk"), ("启动排查.cmd", "desk --no-open"),
-                                  ("启动一号机产线.cmd", "desk --produce"), ("打开测试数据.cmd", "data-folder")):
+                                  ("启动一号机产线.cmd", "desk --produce"),
+                                  ("启动二号机产线.cmd", "desk --produce --machine 2"), ("打开测试数据.cmd", "data-folder")):
                 launcher = base / name
                 code = archive.read("CCL-Field/" + name).decode("ascii")
                 launcher.write_bytes(code.encode("ascii"))

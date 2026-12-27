@@ -7,6 +7,7 @@ from hashlib import sha256
 from ipaddress import IPv4Address
 import math
 import re
+import socket
 import threading
 from time import monotonic, perf_counter
 from uuid import uuid4
@@ -21,15 +22,34 @@ from .workflow import valid_code
 
 SLOTS = list(range(1, 9))
 LIMITS = ("v_min", "v_max", "r_min", "r_max")
+# auto_production: once started, the workbench opens the service and authorises the PLC by itself.
+# It stays off until enabled on this PC. Files and pages older than v0.4.22 do not carry the key,
+# which means off. Such a file is kept as it is, so read the setting with automatic().
+AUTO_DEFAULT = dict(auto_production=False)
 DEFAULT = dict.fromkeys(LIMITS) | dict(order=SLOTS, host="127.0.0.1", port=8000, plc_protocol="tcp", plc_ip="",
                                        scan_port=8001, scan_protocol="tcp", scan_ip="", scan_format="csv",
-                                       scan_preview=True)
+                                       scan_preview=True, **AUTO_DEFAULT)
+AUTO_PAUSED = "已在本机暂停自动生产"
+AUTO_RETRY_S = 3.0
+# While waiting for the PLC the meter is only checked for reachability, and not more often than this.
+INSTRUMENT_RECHECK_S = 30.0
+
+
+def reachable(host, port, timeout=1.0):
+    """True when a TCP connection to the meter opens. Nothing is sent."""
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except (OSError, ValueError, TypeError, OverflowError):
+        return False
 
 
 def validate(config, *, required=False):
     fields = {*LIMITS, "order", "host", "port"}
     if not isinstance(config, dict) or not fields <= config.keys() <= DEFAULT.keys():
         raise ValueError("请填写完整的双码联测设置")
+    if type(config.get("auto_production", False)) is not bool:
+        raise ValueError("请选择是否启用自动生产")
     plc_tcp.validate_plc(config)
     config = scan_tcp.validate(config)
     scan_port = config.get("scan_port", 8001 if scan_tcp.is_tcp(config) else 8765)
@@ -59,6 +79,10 @@ def validate(config, *, required=False):
                 or not 0 <= values[2] < values[3] <= 31000):
             raise ValueError("请核实电压 0–20 V、内阻 0–31000 mΩ 的上下限，四项须同时填写")
     return config
+
+
+def automatic(config):
+    return config.get("auto_production", False) is True
 
 
 def identifier(value):
@@ -186,6 +210,14 @@ class Line:
         self.armed = False
         self.retest_ids = None
         self.armed_at = 0.0
+        # Automatic production. auto: running in this session. auto_hold: latched reason it stopped
+        # (operator or fault). auto_fatal: only a restart clears it. auto_note: what it waits for now.
+        self.auto = False
+        self.auto_hold = self.auto_note = ""
+        self.auto_fatal = False
+        self.auto_retry_at = 0.0
+        self.probe = reachable
+        self.instrument = dict(ok=None, checked_at=0.0)
         self.gateway = None
         self.scanner = None
         self.plc_session = ""
@@ -203,15 +235,108 @@ class Line:
         self.exit = threading.Event()
         self.publisher = threading.Thread(target=self._publish, name="M2-CSV", daemon=True)
         self.publisher.start()
+        self.pilot = threading.Thread(target=self._pilot, name="M2-auto", daemon=True)
+        self.pilot.start()
 
     def _publish(self):
         while not self.exit.wait(2):
             self.store.flush()
 
+    def _pilot(self):
+        while not self.exit.wait(.25):
+            try:
+                self.autopilot()
+            except Exception as exc:
+                print(f"M2 自动生产检查异常 {exc}", flush=True)
+
     def shutdown(self):
         self.exit.set()
         self.publisher.join()
+        # The pilot never waits for the operation lock, so this cannot block behind a caller holding it.
+        self.pilot.join()
         self.store.flush()
+
+    def _auto_stop(self, reason=AUTO_PAUSED, fatal=False):
+        if self.auto:
+            self.auto_hold = self.auto_hold or reason
+        self.auto_fatal = self.auto_fatal or fatal
+
+    def autopilot(self):
+        """One step of automatic production.
+
+        Opens the service, then authorises the PLC, through the same checks as the two buttons.
+        It never authorises while a batch is unfinished, never resets a batch, never arms a debug
+        re-test, and does nothing once stopped on this PC or by a fault.
+        """
+        d = self.desk
+        if not self.auto or not d.operation_lock.acquire(blocking=False):
+            return
+        try:
+            if d.closing or d.line is not self or d.mode != "hp":
+                return
+            if not automatic(self.config):
+                self.auto, self.auto_note = False, ""
+                return
+            if self.auto_hold or self.worker or d.panel.busy or (d.job and d.job.busy):
+                return
+            if self.armed:
+                self._network()
+                if self.armed:
+                    self.auto_note = ""
+                    return
+            now = monotonic()
+            if now < self.auto_retry_at:
+                return
+            try:
+                self._auto_step(now)
+            except ValueError as exc:
+                self.auto_note, self.auto_retry_at = str(exc), now + AUTO_RETRY_S
+            except (TypeError, KeyError, OSError, OverflowError):
+                self.auto_note, self.auto_retry_at = "请核对设备与本机参数", now + AUTO_RETRY_S
+        finally:
+            d.operation_lock.release()
+
+    def _ready(self):
+        """What must hold before the PLC may be authorised, by hand or automatically."""
+        self._current()
+        if scan_tcp.preview(self.config):
+            raise ValueError("扫码仅预览时禁止授权，请先核对报文并关闭预览")
+        if self.desk.panel.width != 2:
+            raise ValueError("请先在设备设置将每槽码数设为 2")
+        validate(self.config, required=True)
+
+    def _auto_step(self, now):
+        self._ready()
+        hp = self.desk.panel.recipe
+        if not self.instrument["ok"] or now - self.instrument["checked_at"] >= INSTRUMENT_RECHECK_S:
+            self.instrument = dict(ok=bool(self.probe(hp["host"], hp["port"])), checked_at=now)
+        if not self.instrument["ok"]:
+            raise ValueError(f"内阻仪 {hp['host']}:{hp['port']} 连不上，请检查仪表电源和网线")
+        if self.gateway is None:
+            self.listen()
+        network = self._network()
+        if not network["running"]:
+            self.close()
+            raise ValueError("监听已中断，请核对本机网卡和端口")
+        pending = self.store.active()
+        if pending:
+            # A batch on hold, or a result that may not have reached the PLC: a person checks the parts first.
+            raise ValueError(f"第 {pending['cycle']} 批尚未结束。请核对原八件和 PLC 记录，在本机复位后继续")
+        if not network["plc"]:
+            self.auto_note = ""
+            self.message = "自动生产：服务已开启，等待 PLC 连接"
+            return
+        session = plc_tcp.authorization(self.config, dict(session=network.get("session", "")), network, None)
+        self._grant(session, None)
+        self.auto_note = ""
+        self.message = "自动生产：已授权，等待 PLC 信号"
+
+    def _grant(self, session, retest_ids):
+        self.retest_ids = retest_ids
+        self.plc_session = session
+        self.armed_at = perf_counter()
+        self.armed = True
+        self.stamp = uuid4().hex
 
     def _disarm(self):
         self.armed = False
@@ -257,7 +382,11 @@ class Line:
                     armed=self.armed, retest_armed=self.retest_ids is not None, busy=self.worker is not None,
                     warning=self.store.warning, hp_warning=self.hp_warning,
                     message=self.message, waiting=waiting, queue_version=version, pending=self.store.pending(),
-                    latest=self.store.latest(), stats=stats)
+                    latest=self.store.latest(), stats=stats,
+                    auto=dict(enabled=automatic(self.config), active=self.auto, hold=self.auto_hold,
+                              fatal=self.auto_fatal, note=self.auto_note,
+                              launched=getattr(self.desk, "produce", 0) == 2,
+                              instrument=self.instrument["ok"]))
 
     def close(self):
         self._disarm()
@@ -272,7 +401,7 @@ class Line:
             raise ValueError("请在本机确认操作")
         if self.worker is not None or self.desk.panel.busy:
             raise ValueError("正在测量，请等待结束")
-        if name in ("save", "listen", "arm", "arm_retest", "clear_queue"):
+        if name in ("save", "listen", "arm", "arm_retest", "clear_queue", "auto_start"):
             self._current()
             if data.get("stamp") != self.stamp:
                 raise ValueError("参数已更新，请刷新后核对")
@@ -290,38 +419,24 @@ class Line:
             self.config, self.digest, self.stamp = config, sha256(raw).digest(), uuid4().hex
             self.message = "已保存，后续批次使用新参数"
         elif name == "listen":
-            validate(self.config)
-            active = self.store.active()
-            if active:
-                plc_tcp.check_change(active.get("config", {}), self.config, active)
-            scanner = None
-            if scan_tcp.is_tcp(self.config):
-                scanner = scan_tcp.ScanGateway(self.receive, self.config)
-            elif plc_tcp.is_tcp(self.config):
-                scanner = Gateway(lambda role, obj: self.receive(scanner, role, obj), roles=("scan",))
-            if plc_tcp.is_tcp(self.config):
-                gw = plc_tcp.TcpGateway(self.receive, self.config, deliver=self.deliver)
-            else:
-                roles = ("plc",) if scanner else ("scan", "plc")
-                gw = Gateway(lambda role, obj: self.receive(gw, role, obj), roles=roles, deliver=self.deliver)
-            try:
-                gw.start(self.config["host"], self.config["port"])
-                if scanner:
-                    scanner.start(self.config["host"], self.config["scan_port"])
-            except (OSError, RuntimeError) as exc:
-                gw.stop()
-                if scanner:
-                    scanner.stop()
-                raise ValueError("监听失败，请核对本机网卡地址及端口占用") from exc
-            self.gateway = gw
-            self.scanner = scanner
-            self.stamp = uuid4().hex
-            self.message = ("扫码仅预览，不入队，不可授权触发" if scan_tcp.preview(self.config)
-                            else "扫码服务已开启，未授权触发")
+            self.listen()
         elif name == "close":
             self.close()
-            self.message = "接口已关闭"
+            self._auto_stop()
+            self.message = AUTO_PAUSED + "，接口已关闭" if self.auto else "接口已关闭"
+        elif name == "auto_start":
+            if not automatic(self.config):
+                raise ValueError("请先在「参数与接口」启用自动生产并保存")
+            if self.auto_fatal:
+                raise ValueError("记录存储异常后须退出并重启工作台，核对后再启动自动生产")
+            self._ready()
+            self.auto, self.auto_hold, self.auto_note, self.auto_retry_at = True, "", "", 0.0
+            self.stamp = uuid4().hex
+            self.message = "自动生产已启动，正在检查设备与接口"
         elif name in ("arm", "arm_retest"):
+            if name == "arm_retest" and self.auto and not self.auto_hold:
+                # Otherwise normal production would be authorised again by itself right after the re-test.
+                raise ValueError("请先暂停自动生产，再授权单批调试复测")
             if scan_tcp.preview(self.config):
                 raise ValueError("扫码仅预览时禁止授权，请先核对报文并关闭预览")
             gateway = self._network()
@@ -348,14 +463,11 @@ class Line:
                 self.message = "仅复测队首八件，跳过历史查重。PLC 将收到真实判定，请隔离测试件"
             else:
                 self.message = "已授权 PLC 触发，仪表仅在本批触发时连接"
-            self.retest_ids = retest_ids
-            self.plc_session = session
-            self.armed_at = perf_counter()
-            self.armed = True
-            self.stamp = uuid4().hex
-        elif name == "disarm":
+            self._grant(session, retest_ids)
+        elif name in ("disarm", "auto_stop"):
             self._disarm()
-            self.message = "已撤销触发授权"
+            self._auto_stop()
+            self.message = AUTO_PAUSED + "，已撤销触发授权" if self.auto else "已撤销触发授权"
         elif name == "scan":
             self.scan({k: data[k] for k in ("scan_id", "qr1", "qr2")})
         elif name == "clear_queue":
@@ -375,6 +487,36 @@ class Line:
             self.message = "已在本机核对复位，原始记录保留"
         else:
             raise ValueError("未知联测操作")
+
+    def listen(self):
+        validate(self.config)
+        active = self.store.active()
+        if active:
+            plc_tcp.check_change(active.get("config", {}), self.config, active)
+        scanner = None
+        if scan_tcp.is_tcp(self.config):
+            scanner = scan_tcp.ScanGateway(self.receive, self.config)
+        elif plc_tcp.is_tcp(self.config):
+            scanner = Gateway(lambda role, obj: self.receive(scanner, role, obj), roles=("scan",))
+        if plc_tcp.is_tcp(self.config):
+            gw = plc_tcp.TcpGateway(self.receive, self.config, deliver=self.deliver)
+        else:
+            roles = ("plc",) if scanner else ("scan", "plc")
+            gw = Gateway(lambda role, obj: self.receive(gw, role, obj), roles=roles, deliver=self.deliver)
+        try:
+            gw.start(self.config["host"], self.config["port"])
+            if scanner:
+                scanner.start(self.config["host"], self.config["scan_port"])
+        except (OSError, RuntimeError) as exc:
+            gw.stop()
+            if scanner:
+                scanner.stop()
+            raise ValueError("监听失败，请核对本机网卡地址及端口占用") from exc
+        self.gateway = gw
+        self.scanner = scanner
+        self.stamp = uuid4().hex
+        self.message = ("扫码仅预览，不入队，不可授权触发" if scan_tcp.preview(self.config)
+                        else "扫码服务已开启，未授权触发")
 
     def scan(self, obj, *, tcp=False):
         implicit = tcp and set(obj) == {"qr1", "qr2"}
@@ -480,6 +622,7 @@ class Line:
             except Exception as exc:
                 self._disarm()
                 self.message = "结果已发出，保存批次状态失败，请核对原八件和 PLC 记录"
+                self._auto_stop(self.message, fatal=True)
                 print(f"M2 {reply['cycle']} 保存发送状态失败 {exc}", flush=True)
                 return
             self.message = "八位结果已发出，本批已结束"
@@ -517,6 +660,7 @@ class Line:
         except RuntimeError:
             self.worker = None
             self._disarm()
+            self._auto_stop("未能启动采集线程，自动生产已停止")
             self.store.finish(key, hold_all("未能启动采集，请人工核对"))
             raise
         return worker
@@ -546,6 +690,7 @@ class Line:
             except Exception as exc:
                 self._disarm()
                 self.message = "保存失败，停止触发。请检查存储并重启工作台核对"
+                self._auto_stop(self.message, fatal=True)
                 print(f"M2 {cycle} 保存失败 {exc}", flush=True)
             finally:
                 self.worker = None

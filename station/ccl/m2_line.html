@@ -45,6 +45,11 @@ label{display:block;min-width:0;font-size:14px;font-weight:500}
 @media(max-width:540px){#configForm .inputs{grid-template-columns:1fr}}
 .wide{grid-column:1/-1}
 #mode{font-size:17px;font-weight:700}
+.check{display:flex;align-items:center;gap:8px;font-weight:600}
+.check input{width:17px;height:17px;margin:0;accent-color:var(--green)}
+#autoStatus{flex:1 0 100%;border-top:1px solid var(--line);padding-top:9px;gap:5px 16px;font-size:14px}
+#autoNote{flex:1 1 240px;min-width:0}
+#autoBox p+p{margin-top:5px}
 #armRetest{color:var(--amber);border-color:#dcb578}
 #armRetest:not(:disabled):hover,#control.retesting{background:#fff9ed;border-color:#d6a04a}
 #retestHelp{flex:1 1 100%;font-size:13px;color:var(--amber)}
@@ -61,6 +66,11 @@ label{display:block;min-width:0;font-size:14px;font-weight:500}
 .grid{display:grid;gap:14px;grid-template-columns:minmax(0,2.25fr) minmax(300px,1fr);align-items:start}
 .heading,.pad{padding:13px 16px}.heading{min-height:55px}.heading small{display:block;margin-top:2px}
 .pill{display:inline-block;border-radius:5px;font-size:13px;line-height:1.6;padding:2px 8px;font-weight:600;white-space:nowrap}
+#slotStrip{display:grid;grid-template-columns:auto repeat(8,minmax(0,1fr));gap:6px;align-items:stretch;padding:8px 12px;margin-bottom:12px}
+#slotStrip>b{align-self:center;padding-right:6px;white-space:nowrap}
+#slotStrip .pill{display:flex;align-items:baseline;justify-content:center;gap:6px;padding:6px 4px;font-size:14px;overflow:hidden}
+#slotStrip .pill b{font-size:17px}
+@media(max-width:760px){#slotStrip{grid-template-columns:repeat(4,minmax(0,1fr))}#slotStrip>b{grid-column:1/-1}}
 .WAIT,.CLEARED,.idle{background:#edf3f6;color:#476070}.BUSY{background:#e0effe;color:#185e96}
 #queueActions{gap:6px}#queueActions button{white-space:nowrap}
 #queueHelp{margin-top:4px}#queueHelp:empty{display:none}
@@ -144,7 +154,7 @@ dialog .actions{justify-content:flex-end}dialog p{margin-top:7px}#scanError{colo
 </style>
 <header><div class="bar">
  <div class="brand"><b>CCL</b><h1>二号机产线工作台</h1><span id="version"></span></div>
- <nav><a href="/field">手动试测</a><a href="/setup">设备设置</a></nav>
+ <nav><a href="/home">首页</a><a href="/data">测试数据</a><a href="/field">手动试测</a><a href="/setup">设备设置</a></nav>
 </div></header>
 <main>
  <div class="spread tabs">
@@ -168,6 +178,8 @@ dialog .actions{justify-content:flex-end}dialog p{margin-top:7px}#scanError{colo
    <p id="message" role="status"></p>
   </div>
   <div class="actions">
+   <button id="autoStart" class="primary" hidden disabled>启动自动生产</button>
+   <button id="autoStop" class="danger" hidden>暂停自动生产</button>
    <button id="listen" disabled>开启服务</button>
    <button id="close" hidden>关闭服务</button>
    <button id="armRetest" disabled aria-describedby="retestHelp">单批调试复测</button>
@@ -175,6 +187,10 @@ dialog .actions{justify-content:flex-end}dialog p{margin-top:7px}#scanError{colo
    <button id="disarm" class="danger" hidden>撤销触发授权</button>
   </div>
   <p id="retestHelp" role="status"></p>
+  <div class="row" id="autoStatus" hidden>
+   <b id="autoLabel"></b>
+   <span id="autoNote" class="wrap" role="status"></span>
+  </div>
   <div class="row" id="tcpStatus" hidden>
    <b id="tcpListen" class="wrap"></b>
    <span id="tcpPeer" class="wrap"></span>
@@ -190,6 +206,7 @@ dialog .actions{justify-content:flex-end}dialog p{margin-top:7px}#scanError{colo
   </div>
  </section>
  <section id="liveView">
+  <div class="box" id="slotStrip" aria-label="八槽当前判定"></div>
   <div class="box stats" id="todayStats"></div>
   <div class="grid">
    <section class="box">
@@ -302,6 +319,15 @@ dialog .actions{justify-content:flex-end}dialog p{margin-top:7px}#scanError{colo
      <p>UTF-8 编码，一行一件，以 CR、LF 或 CRLF 结束。同一事件号且内容相同，重发只入队一次。</p>
      <p id="missingCodes">NoRead 记为 NA / NA，单码记为该码 / NA，均占一件并判 1。无事件号时每行入队，整对重码也占一件并判 1。扫码枪每件只发一次。</p>
      <p>预览回 PREVIEW，正式接收成功回 OK，失败回 ERR。各回包以 CRLF 结束。</p>
+    </div>
+    <div class="flow" id="autoBox">
+     <h2>自动生产</h2>
+     <p>启用后，从「启动二号机产线」或首页启动，程序自行开启服务，PLC 连接后自动授权。</p>
+     <div class="inputs">
+      <label class="wide check"><input id="auto_production" type="checkbox" autocomplete="off">启用自动生产</label>
+     </div>
+     <p>上批未结束、有待核项、扫码仅预览或记录存储异常时不会自动授权，须在本机处理。撤销授权或关闭服务即暂停自动生产。</p>
+     <p>PLC 断线后重新连接，且没有未结束批次时，会自动重新授权。单批调试复测须先暂停自动生产。</p>
     </div>
     <div class="actions"><button class="primary" id="save">保存参数</button><button type="button" id="reset">还原已保存值</button></div>
    </fieldset>
@@ -416,8 +442,11 @@ function showBatch(s){
  if(b?.state==='DONE'&&hasHold(b))$('phase').textContent='待复位';
  $('trigger').textContent=b?'触发 ID '+b.trigger_id:'等待首批触发';
  $('liveRows').replaceChildren();$('queueRows').replaceChildren();
+ const strip=$('slotStrip');strip.replaceChildren();el(strip,'b',b?'第 '+b.cycle+' 批':'暂无批次');
  for(const n of slots){
   const row=b?.rows.find(r=>r.slot===n);
+  const tile=el(strip,'span','','pill '+(labels[row?.status]?row.status:'idle'));
+  el(tile,'b',n);el(tile,'span',labels[row?.status]||'—');tile.title='槽 '+n+(row?.reason?' · '+row.reason:'');
   const tr=el($('liveRows'),'tr'),td=el(tr,'td','槽 '+n);
   if(!b)el(td,'small','CH '+s.hp.channels[n-1]);
   codes(tr,row);readings(tr,row);verdict(tr,row);el(tr,'td',row?.reason||'—','sub');
@@ -470,6 +499,7 @@ function loadConfig(s){
  $('scan_protocol').value=s.config.scan_protocol||'ws';
  $('scan_format').value=s.config.scan_format||'csv';
  $('scan_preview').checked=preview(s.config);
+ $('auto_production').checked=s.config.auto_production===true;
  protocolFields();setOrder(s.config.order);editStamp=s.stamp;dirty=false
 }
 function change(event){
@@ -523,14 +553,25 @@ function locks(){
  $('arm').disabled=disabled||!running||state.busy||needsReview||dirty||!configured||
   state.hp.cells_per_slot!==2||previewOnly||(tcp&&!connected(state));
  $('arm').title=needsReview?'请先核对并复位上批':previewOnly?'请先核对实际扫码格式并退出仅预览模式':tcp&&!connected(state)?'请先连接已指定的 PLC 客户端':'';
+ const running2=!!state.auto?.enabled&&!!state.auto.active&&!state.auto.hold;
  $('armRetest').hidden=armed;
- $('armRetest').disabled=$('arm').disabled||armed||!state.gateway.plc||state.pending.length!==8||!state.queue_version;
- $('armRetest').title='只授权当前队首八件复测，PLC 会收到真实结果。请先隔离测试件。';
+ $('armRetest').disabled=$('arm').disabled||armed||running2||!state.gateway.plc||state.pending.length!==8||!state.queue_version;
+ $('armRetest').title=running2?'请先暂停自动生产':'只授权当前队首八件复测，PLC 会收到真实结果。请先隔离测试件。';
  $('control').classList.toggle('retesting',!!state.retest_armed);
  $('retestHelp').textContent=state.retest_armed?'调试复测会向 PLC 回传真实结果，0 可能触发放行。请保持测试件隔离，发完本批结果后自动撤销授权。':
   armed||!running||needsReview||previewOnly?'':!state.gateway.plc||state.pending.length<8?'复测同一批样品时，先连接 PLC 并扫满八件，再点「单批调试复测」。':
   '重复使用样品可选「单批调试复测」。仅跳过历史查重，PLC 会收到真实结果。';
  $('disarm').disabled=disabled||state.busy;
+ const a=state.auto||{},autoOn=!!a.enabled&&!!a.active&&!a.hold;
+ $('autoStatus').hidden=!a.enabled;
+ $('autoLabel').textContent=a.fatal?'自动生产已停止':autoOn?'自动生产运行中':a.active?'自动生产已暂停':'自动生产未启动';
+ $('autoLabel').className=a.fatal?'ng':autoOn?'ok':'';
+ $('autoNote').textContent=a.hold||a.note||(a.enabled&&!a.active?'点「启动自动生产」，或从「启动二号机产线」启动。':'');
+ $('autoStart').hidden=!a.enabled||autoOn;$('autoStop').hidden=!autoOn;
+ $('autoStart').textContent=a.active?'继续自动生产':'启动自动生产';
+ $('autoStart').disabled=disabled||state.busy||dirty||!!a.fatal||!configured||state.hp.cells_per_slot!==2||previewOnly||missingSource(state.config);
+ $('autoStart').title=a.fatal?'请退出并重启工作台':previewOnly?'请先核对实际扫码格式并退出仅预览模式':!configured?'请先填全四项阈值':'';
+ $('autoStop').disabled=disabled||state.busy;
  $('ack').hidden=!needsReview;$('ack').disabled=disabled||armed||state.busy;
  $('ack').title=armed?'请先撤销触发授权':'仅在本机复位，保留本批记录，不重发结果';
  $('scan').disabled=$('submitScan').disabled=disabled||running||state.busy;
@@ -597,7 +638,8 @@ function showInterfaces(s){
  let hint;
  if(s.latest?.state==='DONE'&&hasHold(s.latest))hint='本批 HOLD，禁止放行。请先核对八个位置。';
  else if(s.latest?.state==='DONE')hint='本批尚未结束。请保留原件，勿重复触发。';
- else if(s.armed)hint='每批只触发一次，收齐八位结果后无需回复。断线重连后须重新授权。';
+ else if(s.armed)hint='每批只触发一次，收齐八位结果后无需回复。'+(s.auto?.active&&!s.auto.hold?'断线重连后，没有未结束批次时自动重新授权。':'断线重连后须重新授权。');
+ else if(s.auto?.active&&!s.auto.hold)hint='自动生产运行中。PLC 连接后自动授权，此前收到的触发回 LOCK。';
  else hint='仅联调通信时保持未授权。PLC 发'+tcpTrigger(c)+'，收到 LOCK 表示通信正常。断线重连后须重新授权。';
  $('tcpHint').textContent=hint
 }
@@ -663,7 +705,7 @@ async function refresh(){
 async function send(action,data={},success=''){
  if(!online||posting)return;
  posting=true;revision++;locks();$('error').textContent='';$('scanError').textContent='';note('');
- if(['save','listen','arm','arm_retest','clear_queue'].includes(action))data.stamp=action==='save'?editStamp:state.stamp;
+ if(['save','listen','arm','arm_retest','clear_queue','auto_start'].includes(action))data.stamp=action==='save'?editStamp:state.stamp;
  try{
   const next=await request(action,data);
   if(action==='save')loadConfig(next);
@@ -681,7 +723,7 @@ $('configForm').onsubmit=e=>{
  const c={host:$('host').value.trim(),port:$('port').valueAsNumber,order:slots.map(n=>+$('order'+n).value),
           plc_protocol:$('plc_protocol').value,plc_ip:$('plc_ip').value.trim(),scan_port:$('scan_port').valueAsNumber,
           scan_protocol:$('scan_protocol').value,scan_ip:$('scan_ip').value.trim(),scan_format:$('scan_format').value,
-          scan_preview:$('scan_preview').checked};
+          scan_preview:$('scan_preview').checked,auto_production:$('auto_production').checked};
  const tcp=isTcp(c),scanner=scanTcp(c);
  if(!tcp)c.plc_ip='';
  if(!scanner){c.scan_ip='';c.scan_preview=false}
@@ -696,6 +738,14 @@ $('configForm').onsubmit=e=>{
  if(setCount!==0&&setCount!==4){$('error').textContent='请同时填全四项阈值。仅收码或联调时可以四项都留空。';return}
  if(setCount&&(c.v_min>=c.v_max||c.r_min>=c.r_max)){$('error').textContent='电压和内阻的下限均须低于各自上限。';return}
  if(new Set(c.order).size!==8){$('error').textContent='槽位不能重复，请核对扫码顺序。';return}
+ if(c.auto_production&&setCount!==4){$('error').textContent='启用自动生产前，请填全四项阈值。';return}
+ if(c.auto_production&&c.scan_preview){$('error').textContent='启用自动生产前，请先核对扫码原文并取消「仅预览」。';return}
+ if(c.auto_production&&!state.config.auto_production){
+  const review=['确认在本机启用自动生产？',
+   '启动后程序自行开启服务，PLC 连接后自动授权，收到触发即测量八路并回传真实结果。',
+   '上批未结束、有待核项或记录存储异常时不会自动授权。'];
+  if(!confirm(review.join('\n')))return
+ }
  send('save',{config:c},'参数已保存。')
 };
 $('listen').onclick=()=>{
@@ -737,6 +787,17 @@ function authorize(retest){
  }
  if(confirm(review.join('\n')))send(retest?'arm_retest':'arm',auth)
 }
+function confirmAuto(){
+ const {config:c,hp}=state;
+ return confirm(['确认启动自动生产？','内阻仪 '+hp.host+':'+hp.port+'，每槽 2 码。','扫码依次对应槽位 '+c.order.join(' → '),
+  '槽 1–8 对应通道 '+hp.channels.join(' / '),formatLimits(c),'',
+  '程序将自行开启服务。PLC 连接后自动授权，收到触发即切换到 BUS、测量八路并回传结果。',
+  '我已核对接线、槽位、扫码顺序和阈值，已完成实物移位验证。仪器独占，停在多路页，广播开启，八路 R-V。',
+  policy,
+  '上批未结束或有待核项时不会自动授权。撤销授权或关闭服务即暂停。'].join('\n'))
+}
+$('autoStart').onclick=()=>{if(!$('autoStart').disabled&&confirmAuto())send('auto_start')};
+$('autoStop').onclick=()=>send('auto_stop');
 $('arm').onclick=()=>authorize(false);
 $('armRetest').onclick=()=>authorize(true);
 $('disarm').onclick=()=>send('disarm');

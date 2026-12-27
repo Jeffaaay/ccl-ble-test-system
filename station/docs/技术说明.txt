@@ -1,4 +1,4 @@
-CCL-Field v0.4.21    命令行与联测记录
+CCL-Field v0.4.22    命令行与联测记录
 
 主入口自动启动 desk 网页。设置保存在本机，workbench.local.json 记录工位与射频模式。
 诊断输出在 Results/diagnostics，不占生产批号。traffic.json 按事件记录收发原始字节、命令及耗时，exceptions.json 记录异常。JS320 采样保存为 NPY。
@@ -14,6 +14,15 @@ m1-line.local.json 的 auto_production 为真时允许自动生产，auto_print 
 desk --produce 是一号机产线入口。它按已保存的设置进入 combined，建立产线工作台，并每 0.25 秒检查一次能否开启服务和授权。网页动作 auto_start、auto_stop 对应启动和暂停。
 自动授权与手动授权走同一组检查，且只在没有未结束或未确认批次时进行。状态见 /m1/state 的 auto 字段，首页摘要见 /home/state。
 启动自动生产前只对 CMP180 的地址做一次 TCP 连接测试，不发送指令。等待 PLC 期间每 30 秒复查一次，授权后不再复查。
+m2-line.local.json 的 auto_production 为真时允许二号机自动生产。默认假，旧文件没有这一项时按假处理，文件原样保留。
+desk --produce --machine 2 是二号机产线入口。它按已保存的设置进入 hp，建立二号机产线工作台，并每 0.25 秒检查一次能否开启服务和授权。网页动作 /m2/auto_start、/m2/auto_stop 对应启动和暂停。
+二号机自动授权与手动授权走同一组检查，且只在没有未结束批次时进行。它不复位批次，不授权调试复测。状态见 /m2/state 的 auto 字段。
+二号机启动自动生产前只对内阻仪地址做一次 TCP 连接测试，不发送指令。等待 PLC 期间每 30 秒复查一次，授权后不再复查。
+首页摘要 /home/state 对一号机和二号机均有效。二号机的未结束批次取自记录库的当前批次。
+/data/m2 增加 cycle 查询。/data/summary 按 machine、from、to 汇总，最多 92 天，返回每日计数、各槽位不合格与待核数、不合格原因分类。/data/export 可用 from、to 导出区间，各日报表合并在一个表头下。
+不合格原因分类依据各工位自己写入的原因文字，见 ccl/data_center.py 的 _M1_REASONS、_M2_REASONS。未归入的计为「其他」。
+一号机槽位结果增加 freq_khz，按频道保存 accuracy、drift、offset 三项读数。日报表末尾增加九列，原有列不变。
+/data/wave 按该槽位记录的 JS320 通道查找波形文件。波形文件一直以通道号命名。
 测试数据页 /data 只读。/data/m1 与 /data/m2 按 day、cycle、tag 或 qr 查询，/data/export 导出与工作台相同列的 CSV，/data/wave 返回已保存的波形图。每次查询各开只读连接，不占用批次锁。
 打包程序的设置和记录位置由 ccl/station_home.py 决定，默认 C:\CCL-Data\Station。只有 desk、ui、history、panel、data-folder 和菜单会切换到该位置，其余子命令沿用调用时的目录。从源码运行不受影响。
 复核端每次发一行 UTF-8，格式为复核号、首测批号、原位置、实扫二维码，如 V001,1,1,000000000001。也可传单行 JSON。

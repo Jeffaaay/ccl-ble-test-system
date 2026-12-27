@@ -62,6 +62,11 @@ label{display:block;min-width:0;font-size:14px;font-weight:500}
 .grid{display:grid;gap:14px;grid-template-columns:minmax(0,1fr) clamp(260px,22%,346px);align-items:start}
 .heading,.pad{padding:13px 16px}.heading{min-height:55px}.heading small{display:block;margin-top:2px}
 .pill{display:inline-block;border-radius:5px;font-size:13px;line-height:1.6;padding:2px 8px;font-weight:600;white-space:nowrap}
+#slotStrip{display:grid;grid-template-columns:auto repeat(8,minmax(0,1fr));gap:6px;align-items:stretch;padding:8px 12px;margin-bottom:12px}
+#slotStrip>b{align-self:center;padding-right:6px;white-space:nowrap}
+#slotStrip .pill{display:flex;align-items:baseline;justify-content:center;gap:6px;padding:6px 4px;font-size:14px;overflow:hidden}
+#slotStrip .pill b{font-size:17px}
+@media(max-width:760px){#slotStrip{grid-template-columns:repeat(4,minmax(0,1fr))}#slotStrip>b{grid-column:1/-1}}
 .idle,.WAIT{background:#edf3f6;color:#476070}.BUSY{background:#e0effe;color:#185e96}
 .scroller{overflow-x:auto}
 table{border-collapse:collapse;width:100%;table-layout:fixed;font-size:14px;text-align:left}
@@ -196,6 +201,7 @@ details{border-top:1px solid var(--line);margin-top:20px;padding-top:14px}summar
   </div>
  </section>
  <section id="liveView">
+  <div class="box" id="slotStrip" aria-label="八槽当前判定"></div>
   <section class="box row" id="printPanel" aria-label="喷码机发送设置">
    <label><input id="printEnable" type="checkbox" autocomplete="off" disabled>本次授权发送喷码数据</label>
    <span class="sub" id="printerTarget"></span>
@@ -222,7 +228,7 @@ details{border-top:1px solid var(--line);margin-top:20px;padding-top:14px}summar
     </div>
     <div class="foot">
      <p id="batchLimits"></p>
-     <p>各频道显示标称功率、峰值（dBm）和仪器可靠性码。PLC 批合格回 0，超限或未测到回 1。待核批不发八位结果。</p>
+     <p>各频道显示标称功率、峰值（dBm）和仪器可靠性码。频率三项见读数悬停提示、测试数据页「查看」和日报表。PLC 批合格回 0，超限或未测到回 1。待核批不发八位结果。</p>
      <p id="batchFolder"></p>
     </div>
    </section>
@@ -468,6 +474,9 @@ function readings(tr,row){
  for(const ch of [37,38,39]){
   const power=cell(tr,row.power_dbm?.[ch],'CH '+ch+' / dBm',2),peak=row.peak_power_dbm?.[ch];
   if(Number.isFinite(peak)){el(power,'small',peak.toFixed(2));power.title+=' · 峰值 '+peak}
+  const f=row.freq_khz?.[ch];
+  if(f&&['accuracy','drift','offset'].some(k=>Number.isFinite(f[k])))
+   power.title+=' · 频率准确度 '+(f.accuracy??'—')+' kHz · 漂移 '+(f.drift??'—')+' kHz · 频偏 '+(f.offset??'—')+' kHz';
   const reading=row.rf_channels?.find(c=>c.channel===ch);
   if(reading){
    const code=el(power,'small','','rfReading');
@@ -494,8 +503,11 @@ function showBatch(s){
  if(b?.state==='ACK'&&(hasHold(b)||c.manual))$('phase').textContent='已处理';
  $('trigger').textContent=b?['触发 ID '+b.trigger_id,b.started?.replace('T',' '),Number.isFinite(b.elapsed_ms)?b.elapsed_ms+' ms':''].filter(Boolean).join('　'):'等待首批触发';
  const root=$('liveRows');root.replaceChildren();
+ const strip=$('slotStrip');strip.replaceChildren();el(strip,'b',b?'第 '+b.cycle+' 批':'暂无批次');
  rf.forEach((port,i)=>{
   const row=b?.rows?.find(r=>r.slot===i+1);
+  const tile=el(strip,'span','','pill '+(labels[row?.status]?row.status:'idle'));
+  el(tile,'b',i+1);el(tile,'span',labels[row?.status]||'—');tile.title='槽 '+(i+1)+' · '+port+(row?.reason?' · '+row.reason:'');
   readings(el(root,'tr'),row||{slot:i+1,port,channel:c.order?.[i]})
  });
  $('batchLimits').textContent=(b?'本批判限　':'当前判限　')+formatLimits(c);

@@ -33,6 +33,10 @@ goto check
 echo CCL - Starting machine 1 production. Please keep this window open.
 ".\CCL-Field.exe" desk --produce
 goto check
+:produce2
+echo CCL - Starting machine 2 production. Please keep this window open.
+".\CCL-Field.exe" desk --produce --machine 2
+goto check
 :data
 ".\CCL-Field.exe" data-folder
 goto check

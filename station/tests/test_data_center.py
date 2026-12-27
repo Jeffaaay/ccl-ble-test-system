@@ -1,5 +1,6 @@
 """The read-only data page queries, against temporary record files written by the real stores."""
 
+from datetime import date, timedelta
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -11,6 +12,7 @@ import test_m1_store as one
 import test_m2_store as two
 
 DAY = one.DAY
+NEXT = (date.fromisoformat(DAY) + timedelta(days=1)).isoformat()
 FOLDER = "M1-31-combined-0123456789ab"
 
 
@@ -115,6 +117,86 @@ class DataCenter(TestCase):
         self.assertEqual(len(dc.m2_records(self.results, qr="QR-A")["rows"]), 8)
         self.assertEqual(dc.m2_records(self.results, qr="nothing")["rows"], [])
 
+    def test_machine_2_by_batch(self):
+        self.machine2()
+        batch = dc.m2_records(self.results, cycle=99)
+        self.assertEqual([r["slot"] for r in batch["rows"]], list(range(1, 9)))
+        self.assertEqual({r["cycle"] for r in batch["rows"]}, {99})
+        self.assertEqual((batch["rows"][0]["status"], batch["rows"][0]["reason"]), ("FAIL", "超过上限"))
+        self.assertEqual(dc.m2_records(self.results, cycle=7)["rows"], [])
+
+    def test_reason_groups_follow_the_wording_the_stations_write(self):
+        cases = {
+            (1, "发射压降计算电阻超限"): ["压降电阻超限"],
+            (1, "发射压降计算电阻超限，电压越限"): ["压降电阻超限", "电压越限"],
+            (1, "37 频道 超限 nominal_power_dbm, freq_drift_khz"): ["射频功率超限", "射频频率超限"],
+            (1, "38 频道 超限 peak_power_dbm"): ["射频功率超限"],
+            (1, "未取得同一标签的三频道完整读数，三个频道未全部确认合格"): ["蓝牙未读全"],
+            (1, "有效脉冲 2 组，至少需要 3 组"): ["压降脉冲不足"],
+            (1, "未捕获压降脉冲"): ["压降脉冲不足"],
+            (1, "E105 历史已测编号重复"): ["标签编号重复"],
+            (1, "一号机联测记录写入失败"): [dc.OTHER_REASON],
+            (1, None): [dc.OTHER_REASON],
+            (2, "电压越限"): ["电压越限"],
+            (2, "电压、内阻越限、二维码重复"): ["二维码重复", "电压越限", "内阻越限"],
+            (2, "现场确认缺电池、内阻越限"): ["缺电池", "内阻越限"],
+            (2, "无有效读数，请核查接触、极性和调零、仅识别一个码，码位未知"): ["缺码", "无有效读数"],
+            (2, "两个码均未识别"): ["缺码"],
+            (2, "超过上限"): [dc.OTHER_REASON],
+        }
+        for (machine, reason), groups in cases.items():
+            self.assertEqual(dc.reason_groups(machine, reason), groups, reason)
+
+    def test_summary_over_a_range_of_days(self):
+        store = self.machine1()
+        with patch("ccl.m1_store._now", return_value=NEXT + "T09:00:00.000+08:00"):
+            store.begin("C", 33, dict(one.CONFIG))
+            rows = one.measurements()
+            for row in rows:
+                row["tag_id"] = row["tag_id"].replace("aa00", "dd22")
+            rows[4].update(status="FAIL", code=1, reason="发射压降计算电阻超限，电压越限")
+            rows[6].update(status="HOLD", code=None, reason="选路、关断或本次波形未确认")
+            store.finish("C", rows)
+        result = dc.summary(self.results, 1, DAY, NEXT)
+        self.assertEqual((result["machine"], result["first"], result["last"], result["limited"]), (1, DAY, NEXT, False))
+        self.assertEqual(result["days"], [dict(day=DAY, total=16, passed=14, failed=2, hold=0),
+                                          dict(day=NEXT, total=8, passed=5, failed=2, hold=1)])
+        self.assertEqual(result["total"], dict(total=24, passed=19, failed=4, hold=1))
+        self.assertEqual([s for s in result["slots"] if s["failed"] or s["hold"]],
+                         [dict(slot=2, failed=3, hold=0), dict(slot=5, failed=1, hold=0), dict(slot=7, failed=0, hold=1)])
+        self.assertEqual(result["reasons"], [dict(name="电压越限", count=4), dict(name="压降电阻超限", count=1)])
+        only = dc.summary(self.results, 1, DAY, DAY)
+        self.assertEqual((only["total"]["total"], only["reasons"]), (16, [dict(name="电压越限", count=2)]))
+        self.assertEqual(dc.summary(self.results, 1, "2026-01-01", "2026-01-31")["days"], [])
+        self.assertTrue(dc.summary(self.results, 2, DAY, DAY)["missing"])
+        for first, last in ((NEXT, DAY), (DAY, str(int(DAY[:4]) + 1) + DAY[4:]), ("2026-7-1", DAY), (None, DAY)):
+            with self.assertRaises(ValueError):
+                dc.summary(self.results, 1, first, last)
+
+    def test_summary_of_machine_2_leaves_debug_retests_out(self):
+        store = self.machine2()
+        result = dc.summary(self.results, 2, DAY, DAY)
+        self.assertEqual(result["days"], [dict(day=DAY, **store.stats(DAY))])
+        self.assertEqual((result["total"]["passed"], result["total"]["failed"], result["total"]["hold"]), (6, 1, 1))
+        self.assertEqual([s for s in result["slots"] if s["failed"] or s["hold"]],
+                         [dict(slot=1, failed=1, hold=0), dict(slot=2, failed=0, hold=1)])
+        self.assertEqual(result["reasons"], [dict(name=dc.OTHER_REASON, count=1)])
+
+    def test_range_export_joins_the_day_reports_under_one_header(self):
+        store = self.machine1()
+        with patch("ccl.m1_store._now", return_value=NEXT + "T09:00:00.000+08:00"):
+            store.begin("C", 33, dict(one.CONFIG))
+            store.finish("C", one.measurements())
+        first, second = store.csv(DAY).decode("utf-8-sig"), store.csv(NEXT).decode("utf-8-sig")
+        joined = dc.export_range(self.results, 1, DAY, NEXT).decode("utf-8-sig")
+        self.assertEqual(joined, first + second.split("\r\n", 1)[1])
+        self.assertEqual(joined.count("检测时间"), 1)
+        self.assertEqual(dc.export_range(self.results, 1, DAY, DAY), store.csv(DAY))
+        empty = dc.export_range(self.results, 1, "2026-01-01", "2026-01-02").decode("utf-8-sig")
+        self.assertEqual(empty.count("\r\n"), 1)
+        with self.assertRaises(ValueError):
+            dc.export_range(self.results, 2, DAY, DAY)
+
     def test_overview_lists_days_and_today(self):
         self.machine1()
         self.machine2()
@@ -132,9 +214,13 @@ class DataCenter(TestCase):
         self.machine1()
         folder = self.results / "m1" / FOLDER
         folder.mkdir(parents=True)
-        (folder / "slot-2-ALPHA.svg").write_bytes(b"<svg>2</svg>")
+        # The seeded wiring is reversed: slot 2 was measured on JS320 channel 7, slot 7 on channel 2.
+        # Pictures are filed under the channel, so each slot must get the picture of its own channel.
+        (folder / "slot-7-ALPHA.svg").write_bytes(b"<svg>channel 7</svg>")
+        (folder / "slot-2-ALPHA.svg").write_bytes(b"<svg>channel 2</svg>")
         (folder / "report.json").write_bytes(b"{}")
-        self.assertEqual(dc.waveform(self.results, 31, 2), b"<svg>2</svg>")
+        self.assertEqual(dc.waveform(self.results, 31, 2), b"<svg>channel 7</svg>")
+        self.assertEqual(dc.waveform(self.results, 31, 7), b"<svg>channel 2</svg>")
         self.assertIsNone(dc.waveform(self.results, 31, 3))
         (self.results / "m1" / "M1-folder").mkdir()
         (self.results / "m1" / "M1-folder" / "slot-2-ALPHA.svg").write_bytes(b"<svg>other</svg>")
@@ -178,6 +264,16 @@ class DataCenter(TestCase):
             self.assertEqual(ask(bad).sent[0], 400, bad)
         self.assertEqual(ask("/data/wave?cycle=31&slot=2").sent[0], 404)
         self.assertEqual(ask("/data/unknown").sent[0], 404)
+        span = ask(f"/data/summary?machine=1&from={DAY}&to={DAY}").sent
+        self.assertEqual((span[0], span[1]["total"]["total"]), (200, 16))
+        both = ask(f"/data/export?machine=1&from={DAY}&to={DAY}")
+        self.assertEqual((both.sent[0], both.body), (200, dc.export_range(self.results, 1, DAY, DAY)))
+        self.assertIn(("Content-Disposition", f'attachment; filename="Inspection_Report-M1-{DAY}_{DAY}.csv"'), both.headers)
+        self.assertEqual(ask("/data/m2?cycle=99").sent, (200, dict(rows=[], page=1, pages=1, missing=True)))
+        for bad in ("/data/summary?machine=1", f"/data/summary?machine=3&from={DAY}&to={DAY}",
+                    f"/data/summary?machine=1&from={NEXT}&to={DAY}", f"/data/export?machine=1&day={DAY}&from={DAY}&to={DAY}",
+                    f"/data/export?machine=1&from={DAY}", "/data/m2?cycle=0", f"/data/m2?day={DAY}&cycle=99"):
+            self.assertEqual(ask(bad).sent[0], 400, bad)
         csv = ask("/data/export?machine=1&day=" + DAY)
         self.assertEqual((csv.sent[0], csv.body), (200, dc.export(self.results, 1, DAY)))
         self.assertIn(("Content-Disposition", f'attachment; filename="Inspection_Report-M1-{DAY}.csv"'), csv.headers)

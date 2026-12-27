@@ -18,6 +18,8 @@ VERIFY = "RF2.4"
 VERIFY_PORTS = [f"RF{group}.{n}" for group in (1, 2) for n in range(1, 9) if f"RF{group}.{n}" not in PORTS]
 _SLOTS = list(range(1, 9))
 _CODES = {"PASS": 0, "FAIL": 1, "HOLD": None}
+# The three frequency readings of each channel, kept with the slot result under these short names.
+FREQUENCY = (("accuracy", "freq_accuracy_khz"), ("drift", "freq_drift_khz"), ("offset", "freq_offset_khz"))
 _DEVICE = Lock()
 
 
@@ -124,6 +126,8 @@ def _decide(row, part, event, cfg, config):
             row["reason"] += "，" + rf["reason"]
         return
     row["peak_power_dbm"] = {str(c["channel"]): c["peak_power_dbm"] for c in rf["channels"]}
+    row["freq_khz"] = {str(c["channel"]): {name: c[key] for name, key in FREQUENCY if radio.valid_number(c.get(key))}
+                       for c in rf["channels"]}
     pulses = pulse["pulses"]
     if (pulse["status"] != "ok" or pulse["overall"] not in ("PASS", "FAIL")
             or not 3 <= len(pulses) <= 10 or len(pulses) != pulse["n_pulses_used"]

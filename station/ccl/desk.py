@@ -204,9 +204,10 @@ class Desk(FieldConsole):
     def __init__(self, base, version, port=0, produce=False):
         self.base = Path(base).resolve()
         self.version = version
-        # produce: started from the production entry. Machine 1 then runs the combined test with the
-        # saved settings and, when enabled there, opens the service and authorises the PLC by itself.
-        self.produce = bool(produce)
+        # produce: started from a production entry, 1 for machine 1 and 2 for machine 2, else 0.
+        # The station then opens its line workbench with the saved settings and, when enabled there,
+        # opens the service and authorises the PLC by itself.
+        self.produce = 2 if produce == 2 and produce is not True else 1 if produce else 0
         self.produce_note = ""
         self.operation_lock = threading.Lock()
         self.line = None
@@ -226,19 +227,24 @@ class Desk(FieldConsole):
                 self.notice = "请重新核对上次设置。" + str(e)
                 if not isinstance(self.mode, str) or self.mode not in MODES:
                     self.mode = "identify"
-        if self.produce and (self.mode != "combined" or isinstance(self.panel, Empty)):
+        wanted = {1: "combined", 2: "hp"}.get(self.produce)
+        if wanted and (self.mode != wanted or isinstance(self.panel, Empty)):
             try:
-                panel = build_panel(self.base, "combined", persistent=True)
+                panel = build_panel(self.base, wanted, persistent=True)
                 self.panel.release_usb()
-                self.panel, self.mode, self.radio_mode, self.notice = panel, "combined", "rf", ""
+                self.panel, self.mode, self.notice = panel, wanted, ""
+                if wanted == "combined":
+                    self.radio_mode = "rf"
             except (OSError, ValueError, KeyError, TypeError, OverflowError) as e:
-                self.produce_note = "请先在工程设置保存一号机「蓝牙与电压联测」。" + (str(e) if isinstance(e, ValueError) else "")
+                self.produce_note = ("请先在工程设置保存一号机「蓝牙与电压联测」。" if wanted == "combined"
+                                     else "请先在工程设置保存二号机「电池电检」。") + (str(e) if isinstance(e, ValueError) else "")
         super().__init__(self.base / "Results", port, handler=DeskHandler)
         if self.produce and not self.produce_note:
             try:
-                self.inspection().auto = True
+                (self.inspection() if self.produce == 1 else self.paired()).auto = True
             except (OSError, ValueError, KeyError, TypeError, OverflowError) as e:
-                self.produce_note = "一号机产线工作台未能打开。" + (str(e) if isinstance(e, (ValueError, OSError)) else "")
+                self.produce_note = (f"{'一二'[self.produce - 1]}号机产线工作台未能打开。"
+                                     + (str(e) if isinstance(e, (ValueError, OSError)) else ""))
 
     def server_close(self):
         with self.operation_lock:
@@ -287,11 +293,15 @@ class Desk(FieldConsole):
         line = self.line
         if line is not None and not self.closing:
             s = line.state()
-            gateway, pending = s["gateway"], s.get("pending")
+            gateway = s["gateway"]
+            # Machine 1 reports its unfinished batch as "pending". On machine 2 that name is the scan
+            # queue, and the unfinished batch is the store's active one.
+            first = self.mode == "combined"
+            pending = s.get("pending") if first else line.store.active()
             out["line"] = dict(
-                machine=1 if self.mode == "combined" else 2, stamp=s["stamp"], armed=s["armed"], busy=s["busy"],
+                machine=1 if first else 2, stamp=s["stamp"], armed=s["armed"], busy=s["busy"],
                 running=gateway["running"], plc=gateway["plc"], peer=gateway.get("peer", ""),
-                ready=s["ready"], message=s["message"], warning=s.get("warning", ""),
+                ready=s.get("ready", ""), message=s["message"], warning=s.get("warning", ""),
                 stats=s.get("stats"), auto=s.get("auto"),
                 pending=dict(cycle=pending["cycle"], state=pending["state"]) if pending else None)
         return out
@@ -622,23 +632,25 @@ def launch(args, version):
     parser = argparse.ArgumentParser(prog="desk", allow_abbrev=False)
     parser.add_argument("--no-open", action="store_true")
     parser.add_argument("--port", type=int, default=0)
-    parser.add_argument("--produce", action="store_true", help="一号机产线入口：按已保存的设置进入自动生产")
+    parser.add_argument("--produce", action="store_true", help="产线入口：按已保存的设置进入自动生产")
+    parser.add_argument("--machine", type=int, choices=(1, 2), default=1, help="产线入口对应的工位，默认一号机")
     parser.add_argument("--home", action="store_true", help="打开首页")
     options = parser.parse_args(args)
+    produce = options.machine if options.produce else 0
     base = Path.cwd()
     page = "/home" if options.produce or options.home else "/field"
     with instance(base, not options.no_open, page) as lock:
         if lock is False:
             return 0
-        with Desk(base, version, options.port, produce=options.produce) as d:
+        with Desk(base, version, options.port, produce=produce) as d:
             if lock:
                 lock.seek(0)
                 lock.truncate()
                 lock.write(b" " + d.address.encode())
                 lock.flush()
             print(f"CCL {version}   测试期间请保留此窗口。按 Ctrl+C 退出。", flush=True)
-            if options.produce:
-                print("一号机产线入口。" + (d.produce_note or "设置已加载，状态见网页。"), flush=True)
+            if produce:
+                print(f"{'一二'[produce - 1]}号机产线入口。" + (d.produce_note or "设置已加载，状态见网页。"), flush=True)
             show_workbench(d.address, not options.no_open, page)
             try:
                 d.serve_forever()

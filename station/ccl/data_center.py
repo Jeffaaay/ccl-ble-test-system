@@ -5,8 +5,11 @@ so browsing never waits for, or holds up, a running batch. The tables are those 
 m2_store. The page can also ask this PC to open a data folder in the file manager.
 """
 
+from collections import Counter
+import csv
 from datetime import date
 import io
+import json
 import os
 from pathlib import Path
 import re
@@ -18,6 +21,9 @@ from . import m1_store, m2_store
 PAGE_SIZE = 50
 FOUND_LIMIT = 200
 DAYS_LIMIT = 120
+# A summary or an export covers at most this many days, and reads at most this many unqualified records.
+RANGE_DAYS = 92
+FAILURES_LIMIT = 200_000
 STORES = {1: ("Machine1_Inspection", "m1.sqlite3", m1_store), 2: ("Machine2_Inspection", "inspection.sqlite3", m2_store)}
 NAMES = {1: "一号机 · 蓝牙与电压", 2: "二号机 · 电池电检"}
 # Raw files: machine 1 keeps one folder per batch (report, waveforms), machines 2 and 3 share one.
@@ -26,6 +32,24 @@ RAW = {1: "m1", 2: "m23"}
 _M1_SELECT = m1_store._HISTORY.rsplit("WHERE", 1)[0]
 _M1_FOLDER = re.compile(r"M1-[1-9][0-9]{0,9}-combined-[0-9a-f]{12}")
 _SVG = re.compile(r"slot-[1-8]-[A-Za-z0-9_.-]{1,40}\.svg")
+# Reason groups for the summary. Each is matched against the reason text the stations write themselves
+# (m1_inspection, m1_live.evaluate, cmp180_analysis.judge, pulse_analysis, m2_line.decide).
+_M1_REASONS = (
+    ("压降电阻超限", ("压降计算电阻超限",)),
+    ("电压越限", ("电压越限",)),
+    ("射频功率超限", ("power_dbm",)),
+    ("射频频率超限", ("freq_",)),
+    ("蓝牙未读全", ("未取得同一标签", "无有效读数", "未触发")),
+    ("压降脉冲不足", ("有效脉冲", "未捕获压降脉冲", "有效压降组数不足")),
+    ("标签编号重复", ("编号重复",)),
+)
+_M2_REASONS = (
+    ("缺电池", ("缺电池",)),
+    ("缺码", ("两个码均未识别", "仅识别一个码")),
+    ("二维码重复", ("二维码重复",)),
+    ("无有效读数", ("无有效读数",)),
+)
+OTHER_REASON = "其他"
 
 
 def database(results, machine):
@@ -122,9 +146,12 @@ def m1_records(results, *, day=None, cycle=None, tag=None, page=1):
     return _query(results, 1, work) or dict(rows=[], page=1, pages=1, missing=True)
 
 
-def m2_records(results, *, day=None, qr=None, page=1):
-    """Machine 2 product records of one day, or carrying one QR code."""
+def m2_records(results, *, day=None, cycle=None, qr=None, page=1):
+    """Machine 2 product records of one day, of one batch number, or carrying one QR code."""
     def work(db):
+        if cycle is not None:
+            rows = db.execute(m2_store._PRODUCTS + " WHERE b.cycle=? ORDER BY p.slot", (cycle,))
+            return dict(rows=[m2_store._product(r) for r in rows], page=1, pages=1)
         if day is not None:
             stats = m2_store._stats(db, day)
             size = stats["total"] + stats.get("cleared", 0) + stats.get("retested", 0)
@@ -152,6 +179,98 @@ def export(results, machine, day):
     return data
 
 
+def _range(first, last):
+    first, last = _day(first), _day(last)
+    span = (date.fromisoformat(last) - date.fromisoformat(first)).days
+    if span < 0:
+        raise ValueError("起始日期不能晚于结束日期")
+    if span >= RANGE_DAYS:
+        raise ValueError(f"日期范围最多 {RANGE_DAYS} 天")
+    return first, last
+
+
+def reason_groups(machine, reason):
+    """The summary groups one unqualified record belongs to. A record may have several reasons."""
+    reason = reason if isinstance(reason, str) else ""
+    found = [name for name, marks in (_M1_REASONS if machine == 1 else _M2_REASONS)
+             if any(mark in reason for mark in marks)]
+    if machine == 2 and "越限" in reason:
+        # m2_line.decide writes 电压越限, 内阻越限 or 电压、内阻越限.
+        measured = reason.split("越限", 1)[0]
+        found.extend(name + "越限" for name in ("电压", "内阻") if name in measured)
+    return found or [OTHER_REASON]
+
+
+def _unqualified(db, machine, first, last):
+    """(slot, status, reason, count) of every record of the range that is not a pass."""
+    if machine == 1:
+        # Slot results are stored as compact JSON. A pass is skipped in SQL, the few others are read here.
+        rows = db.execute("""SELECT s.slot, s.data FROM batches b JOIN slots s ON s.cycle=b.cycle
+                              WHERE b.day BETWEEN ? AND ? AND b.state!='BUSY'
+                                AND instr(s.data, '"status":"PASS"')=0 LIMIT ?""", (first, last, FAILURES_LIMIT + 1))
+        for row in rows:
+            data = json.loads(row["data"])
+            yield row["slot"], data.get("status"), data.get("reason"), 1
+    else:
+        # Debug re-tests are kept out, as they are kept out of the day totals.
+        yield from db.execute("""SELECT p.slot, p.status, p.reason, COUNT(*) FROM products p
+                                   LEFT JOIN retest_batches r ON p.trigger_id=r.trigger_id
+                                  WHERE p.day BETWEEN ? AND ? AND r.trigger_id IS NULL
+                                    AND p.status IN ('FAIL','HOLD') GROUP BY 1,2,3""", (first, last))
+
+
+def summary(results, machine, first, last):
+    """Day totals, unqualified counts per slot and per reason group, over a range of days."""
+    first, last = _range(first, last)
+    store = STORES[machine][2]
+
+    def work(db):
+        days = [dict(day=day, **store._stats(db, day)) for day, in
+                db.execute("SELECT day FROM days WHERE day BETWEEN ? AND ? ORDER BY day", (first, last)).fetchall()]
+        slots = {n: dict(slot=n, failed=0, hold=0) for n in range(1, 9)}
+        reasons, read = Counter(), 0
+        for slot, status, reason, count in _unqualified(db, machine, first, last):
+            read += count if machine == 1 else 0
+            if read > FAILURES_LIMIT:
+                break
+            if slot not in slots or status not in ("FAIL", "HOLD"):
+                continue
+            slots[slot]["failed" if status == "FAIL" else "hold"] += count
+            if status == "FAIL":
+                for name in reason_groups(machine, reason):
+                    reasons[name] += count
+        keys = ("total", "passed", "failed", "hold") + (("waiting", "busy") if machine == 2 else ())
+        return dict(days=days, total={key: sum(d.get(key, 0) for d in days) for key in keys},
+                    slots=list(slots.values()), limited=read > FAILURES_LIMIT,
+                    reasons=[dict(name=name, count=count) for name, count in
+                             sorted(reasons.items(), key=lambda item: (item[0] == OTHER_REASON, -item[1], item[0]))])
+    found = _query(results, machine, work)
+    if found is None:
+        found = dict(days=[], total={}, slots=[], reasons=[], limited=False, missing=True)
+    return dict(found, machine=machine, first=first, last=last)
+
+
+def export_range(results, machine, first, last):
+    """Every day of the range in one file, in the columns of the day report."""
+    first, last = _range(first, last)
+    store = STORES[machine][2]
+
+    def work(db):
+        days = [day for day, in
+                db.execute("SELECT day FROM days WHERE day BETWEEN ? AND ? ORDER BY day", (first, last)).fetchall()]
+        with io.StringIO(newline="") as out:
+            csv.writer(out).writerow(store._HEADER)
+            for day in days:
+                with io.StringIO(newline="") as one:
+                    store._write_csv(db, day, one)
+                    out.write(one.getvalue().split("\r\n", 1)[1])
+            return out.getvalue().encode("utf-8-sig")
+    data = _query(results, machine, work)
+    if data is None:
+        raise ValueError("本机没有这台设备的记录")
+    return data
+
+
 def batch_folder(results, cycle):
     """The raw-record folder of one machine 1 batch, or None. Only names this program wrote are used."""
     def work(db):
@@ -165,11 +284,25 @@ def batch_folder(results, cycle):
 
 
 def waveform(results, cycle, slot):
-    """The saved voltage waveform picture of one slot, as SVG bytes, or None."""
+    """The saved voltage waveform picture of one slot, as SVG bytes, or None.
+
+    The picture is filed under the JS320 channel that measured the slot. That number differs from
+    the slot number whenever the wiring table is not in order, so it is read from the slot's record.
+    """
     folder = batch_folder(results, cycle)
     if folder is None:
         return None
-    for path in sorted(folder.glob(f"slot-{slot}-*.svg")):
+
+    def work(db):
+        row = db.execute("SELECT data FROM slots WHERE cycle=? AND slot=?", (cycle, slot)).fetchone()
+        try:
+            return json.loads(row["data"]).get("channel") if row else None
+        except (ValueError, AttributeError):
+            return None
+    channel = _query(results, 1, work)
+    if type(channel) is not int or not 1 <= channel <= 8:
+        return None
+    for path in sorted(folder.glob(f"slot-{channel}-*.svg")):
         if _SVG.fullmatch(path.name) and path.is_file() and path.stat().st_size <= 4_000_000:
             return path.read_bytes()
     return None
@@ -216,12 +349,14 @@ def get(handler):
                 raise ValueError("标签 ID 请输入 4 至 12 位十六进制字符")
             return handler.reply(m1_records(results, tag=tag))
         if path == "/data/m2":
-            a = _one(args, {"day", "qr", "page"})
+            a = _one(args, {"day", "cycle", "qr", "page"})
             page = _page(a.pop("page", "1"))
             if len(a) != 1:
-                raise ValueError("请按日期或二维码之一查询")
+                raise ValueError("请按日期、批号或二维码之一查询")
             if "day" in a:
                 return handler.reply(m2_records(results, day=_day(a["day"]), page=page))
+            if "cycle" in a:
+                return handler.reply(m2_records(results, cycle=_cycle(a["cycle"])))
             qr = a["qr"].strip()
             if not 3 <= len(qr) <= 256 or not qr.isprintable():
                 raise ValueError("二维码请输入至少 3 个字符")
@@ -234,13 +369,25 @@ def get(handler):
             if wave is None:
                 return handler.reply({"error": "这一片没有保存电压波形"}, 404)
             return _send(handler, wave, "image/svg+xml; charset=utf-8", csp=True)
-        if path == "/data/export":
-            a = _one(args, {"machine", "day"})
+        if path == "/data/summary":
+            a = _one(args, {"machine", "from", "to"})
             if a.get("machine") not in ("1", "2"):
                 raise ValueError("请选择设备")
-            day = _day(a.get("day"))
-            payload = export(results, int(a["machine"]), day)
-            name = f"Inspection_Report-M{a['machine']}-{day}.csv"
+            return handler.reply(summary(results, int(a["machine"]), a.get("from"), a.get("to")))
+        if path == "/data/export":
+            a = _one(args, {"machine", "day", "from", "to"})
+            if a.get("machine") not in ("1", "2"):
+                raise ValueError("请选择设备")
+            if "day" in a:
+                if len(a) != 2:
+                    raise ValueError("请按一天或起止日期之一导出")
+                day = _day(a["day"])
+                payload = export(results, int(a["machine"]), day)
+                name = f"Inspection_Report-M{a['machine']}-{day}.csv"
+            else:
+                first, last = _range(a.get("from"), a.get("to"))
+                payload = export_range(results, int(a["machine"]), first, last)
+                name = f"Inspection_Report-M{a['machine']}-{first}_{last}.csv"
             return _send(handler, payload, "text/csv; charset=utf-8", download=name)
     except (KeyError, ValueError, TypeError, OverflowError, OSError) as exc:
         message = str(exc) if isinstance(exc, (ValueError, OSError)) and str(exc) else "请核对查询条件和本机记录"
