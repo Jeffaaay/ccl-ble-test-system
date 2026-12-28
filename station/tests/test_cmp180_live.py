@@ -229,8 +229,8 @@ class RadioTests(unittest.TestCase):
     def test_out_of_spec_and_one_missing_is_ng(self):
         result = self.run_one([(POWER, MOD, payload()), MISS, PASS])
         self.assertEqual((result["state"], result["status"]), ("RUN_FAIL", "NG"))
-        self.assertIn("peak_power_dbm", result["reason"])
-        self.assertIn("nominal_power_dbm", result["reason"])
+        self.assertIn("频道峰值功率偏低：实测", result["reason"])
+        self.assertIn("频道功率偏低：实测", result["reason"])
         self.assertEqual(result["confirmed_count"], 2)
         self.assertEqual(result["missing"], [38])
 
@@ -243,7 +243,8 @@ class RadioTests(unittest.TestCase):
         bad = MOD.replace(",3000,", ",-100001,")
         r = self.run_one([PASS, (GOOD, bad, payload()), PASS])
         self.assertEqual(r["status"], "NG")
-        self.assertIn("freq_offset_khz", r["reason"])
+        self.assertIn("38 频道频偏", r["reason"])
+        self.assertNotIn("限 0.00 kHz", r["reason"])
 
     def test_soft_retries_retain_evidence(self):
         partial = (GOOD, MOD, '0,2,"11001001","01011001"')

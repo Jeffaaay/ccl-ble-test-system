@@ -288,9 +288,12 @@ class TestLive(TestCase):
         for offset in (20000,70000,120000):
             values[offset:offset+1000] = -.125
         pulse = m.analyze_voltage(values)
-        self.assertEqual(pulse["overall"],"PASS")
+        # Since v0.4.24 a trace with no battery voltage gets no resistance verdict at all.
+        self.assertEqual((pulse["status"],pulse["overall"],pulse["r_avg_ohm"]),("no_voltage",None,None))
         result = m.evaluate(dict(tag_id="00a1b2c3d4e5", status="OK", state="RUN_PASS"), pulse)
-        self.assertEqual(result[0],"HOLD")
+        self.assertEqual(result,("HOLD",pulse["detail"]))
+        self.assertEqual(m.evaluate(None, pulse),("HOLD",pulse["detail"]))
+        self.assertIn("未检测到有效电压",pulse["detail"])
 
     def test_history_read_only(self):
         from contextlib import closing

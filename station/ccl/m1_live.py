@@ -24,7 +24,8 @@ import pyjoulescope_driver as js
 from .cmp180_live import CMP180, DEFAULT_RX, receiver_settings
 from .cmp180_routing import ID_ONLY
 from .cmp180_analysis import validate_limits
-from .pulse_analysis import analyze_voltage
+from .limits import above
+from .pulse_analysis import analyze_voltage, INVALID
 from .plc import Frame, Kind, handshake_preview
 from .workflow import result_for
 
@@ -474,6 +475,8 @@ def capture(link, driver, paths, seq, slot, cfg, rf, event, windows, *, confirm_
 
 def evaluate(rf, pulse):
     if rf is None:
+        if pulse.get("status") in INVALID:
+            return "HOLD", pulse["detail"]
         return "HOLD", "只测电压，不作整片判定"
     tag = rf.get("tag_id")
     if not isinstance(tag, str) or not re.fullmatch(r"[0-9a-fA-F]{12}", tag) or tag == "000000000000":
@@ -487,6 +490,10 @@ def evaluate(rf, pulse):
     if pulse["baseline_v"] <= 0 or any(p["v_min"] <= 0 for p in pulse["pulses"]):
         return "HOLD", "直流基线或发射电压非正，核对极性及测量方式"
     if pulse["overall"] == "FAIL":
+        # The verdict never depends on the wording: without both numbers the plain reason is used.
+        ohms, limit = pulse.get("r_avg_ohm"), pulse.get("fail_threshold_ohm")
+        if type(ohms) in (int, float) and type(limit) in (int, float):
+            return "NG", above("压降电阻", ohms, limit, "Ω")
         return "NG", "发射压降计算电阻超限"
     return "OK", "射频和压降电阻通过"
 

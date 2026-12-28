@@ -105,9 +105,9 @@ class VoltageAnalysis(unittest.TestCase):
     def test_zero_voltage_and_noise_are_not_valid_pulses(self):
         noise = np.repeat([2.985, 3.015] * 100, 1000)
         noise[10_000:11_000] -= 0.040
-        for v in (np.zeros(200000), noise):
+        for v, status in ((np.zeros(200000), "no_voltage"), (noise, "no_pulses")):
             r = analyze_voltage(v)
-            self.assertEqual("no_pulses", r["status"])
+            self.assertEqual(status, r["status"])
             self.assertIsNone(r["overall"])
             self.assertIsNone(r["r_avg_ohm"])
 
@@ -130,3 +130,76 @@ class VoltageAnalysis(unittest.TestCase):
         self.assertIsNone(r["r_avg_ohm"])
         self.assertTrue(r["detail"])
         json.dumps(r, allow_nan=False)
+
+    def test_a_dead_channel_with_mains_spikes_has_no_resistance(self):
+        # Field data of 2026-12-27: no battery on the probes, a burst every 20 ms. It used to pass at about 5 ohm.
+        v = np.full(200_000, 0.001)
+        for start in range(8_000, 190_000, 20_000):
+            v[start:start + 6_500] -= 0.065
+            v[start + 10_000:start + 11_000] += 0.050
+        r = analyze_voltage(v)
+        self.assertEqual(("no_voltage", None, None), (r["status"], r["overall"], r["r_avg_ohm"]))
+        self.assertEqual([], r["pulses"])
+        self.assertIn("未检测到有效电压", r["detail"])
+
+    def test_reversed_and_low_baselines_are_named(self):
+        self.assertEqual("reversed", analyze_voltage(-trace())["status"])
+        self.assertIn("极性", analyze_voltage(-trace())["detail"])
+        low = analyze_voltage(trace() - 1.2)
+        self.assertEqual(("no_voltage", None), (low["status"], low["r_avg_ohm"]))
+        self.assertEqual("ok", analyze_voltage(trace() - 0.9)["status"])
+
+    def test_mains_on_a_live_battery_blocks_the_verdict(self):
+        t = np.arange(200_000) / 1e6
+        for hz in (50, 60):
+            hum = trace(dtype=np.float64) + 0.020 * np.sin(2 * np.pi * hz * t)
+            r = analyze_voltage(hum)
+            self.assertEqual(("mains", hz, None), (r["status"], r["mains_hz"], r["r_avg_ohm"]))
+            self.assertAlmostEqual(40, r["mains_mvpp"], delta=3)
+            self.assertIn("工频", r["detail"])
+        quiet = analyze_voltage(trace(dtype=np.float64) + 0.002 * np.sin(2 * np.pi * 50 * t))
+        self.assertEqual(("ok", "PASS"), (quiet["status"], quiet["overall"]))
+        self.assertAlmostEqual(4, quiet["mains_mvpp"], delta=1)
+
+    def test_chopped_battery_line_is_mains_not_missing_pulses(self):
+        v = np.full(200_000, 0.0)
+        for start in range(0, 200_000, 20_000):
+            v[start:start + 7_000] = 3.02
+            v[start + 7_000:start + 11_000] = 2.55
+            v[start + 11_000:start + 15_000] = np.linspace(0, 1, 4_000)
+        r = analyze_voltage(v)
+        self.assertEqual(("mains", 50, None), (r["status"], r["mains_hz"], r["overall"]))
+
+    def test_dips_locked_to_the_mains_period_are_not_tag_pulses(self):
+        for period in (20_000, 16_667):
+            v = np.full(200_000, 3.0)
+            for start in range(8_000, 190_000, period):
+                v[start:start + 900] -= 0.065
+            r = analyze_voltage(v)
+            self.assertEqual(("mains", None), (r["status"], r["r_avg_ohm"]), period)
+            self.assertIn("同步", r["detail"])
+
+    def test_a_tag_with_its_own_spacing_keeps_its_verdict(self):
+        for starts in ((8_000, 62_500, 117_300, 171_000),                       # as measured on site, 54 to 57 ms
+                       (8_000, 33_000, 61_000, 84_000, 113_000, 140_000, 163_000),  # 20 ms interval plus random delay
+                       tuple(range(8_000, 190_000, 40_000))):                   # steady 40 ms
+            v = np.full(200_000, 3.0)
+            for start in starts:
+                v[start:start + 900] -= 0.125
+            r = analyze_voltage(v)
+            self.assertEqual(("ok", "PASS"), (r["status"], r["overall"]), starts)
+            self.assertAlmostEqual(125 / 14.5, r["r_avg_ohm"])
+
+    def test_collapse_spike_and_unsteady_lines_are_abnormal(self):
+        collapse, spike = trace(dtype=np.float64), trace(dtype=np.float64)
+        collapse[90_000:90_400] = 0.4
+        spike[90_000:90_400] = 3.6
+        unsteady = trace(dtype=np.float64) + np.tile(np.repeat([0.08, -0.08], 1_650), 61)[:200_000]
+        for v, word in ((collapse, "跌到"), (spike, "尖峰"), (unsteady, "不稳")):
+            r = analyze_voltage(v)
+            self.assertEqual(("abnormal", None, None), (r["status"], r["overall"], r["r_avg_ohm"]), word)
+            self.assertIn(word, r["detail"])
+
+    def test_short_traces_skip_the_mains_fit(self):
+        r = analyze_voltage(np.full(20_000, 3.0))
+        self.assertEqual(("no_pulses", None), (r["status"], r["mains_mvpp"]))

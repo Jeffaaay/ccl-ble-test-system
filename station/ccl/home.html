@@ -28,42 +28,60 @@ button:disabled{opacity:.5;cursor:default}button:hover:not(:disabled),.button:ho
 .feedback:empty{display:none}
 #error{background:#ffedef;color:var(--red)}#warning{background:#fff4db;color:var(--amber)}
 #station{margin:18px 0 12px}#station h2{font-size:21px}
-#entries{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:14px}
-#entries .button,#entries button{min-height:86px;font-size:19px;border-radius:11px;flex-direction:column;gap:2px}
-#entries small{font-weight:400;font-size:13px;color:inherit;opacity:.85}
-#state{padding:14px 18px;display:grid;gap:9px}
-.dot{display:flex;align-items:center;gap:8px;font-size:15px}
+#links{display:flex;gap:4px;margin-left:auto}
+#links a{color:#d9e6ec;font-size:14px;padding:6px 12px;border-radius:6px}#links a:hover{background:#ffffff1f;text-decoration:none}
+#state{padding:14px 18px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 18px;align-items:center}
+#facts{display:grid;gap:6px;min-width:0}
+#entries{display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end}
+#entries button{min-height:60px;min-width:190px;font-size:18px;border-radius:9px;flex-direction:column;gap:1px;padding:8px 20px}
+#entries small{font-weight:400;font-size:12px;color:inherit;opacity:.85}
+#message{grid-column:1/-1}
+.dot{display:flex;align-items:center;gap:8px;font-size:15px}.dot[hidden]{display:none}
 .dot:before{content:"";flex:none;width:10px;height:10px;border-radius:50%;background:#8ca1ad}
 .on:before{background:#099676}.off:before{background:#c0392b}.wait:before{background:#c98b12}
 #message{border-top:1px solid var(--line);padding-top:9px;font-size:14px;color:var(--ink)}
 #message:empty{display:none}
-.stats{display:grid;grid-template-columns:1.3fr repeat(4,1fr);align-items:center;padding:12px 0;margin-top:12px}
-.stats>div{padding:0 18px;min-width:0}.stats dl{border-left:1px solid var(--line);padding:0 15px}
-.stats dd{font-weight:700;font-size:23px;line-height:1.25}.ok{color:var(--green)}.ng{color:var(--red)}.review{color:var(--amber)}
+.stats{display:flex;flex-wrap:wrap;align-items:center;padding:10px 0;margin-top:12px}
+.stats>div{padding:0 18px;flex:0 0 auto}.stats dl{border-left:1px solid var(--line);padding:0 15px;flex:1 1 96px;min-width:0}
+.stats dt{font-size:13px;white-space:nowrap}.stats dd{font-weight:700;font-size:23px;line-height:1.25;white-space:nowrap}
+#queue{flex:1 1 100%;border-top:1px solid var(--line);margin:8px 18px 0;padding-top:8px;font-size:14px}#queue:empty{display:none}.ok{color:var(--green)}.ng{color:var(--red)}.review{color:var(--amber)}
+#devices{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px 18px;padding:14px 18px;margin-top:12px}
+.device{display:grid;gap:3px;min-width:0}.device b{font-size:14px}
+#slots{padding:12px 18px;margin-top:12px}#slots p{font-size:14px;margin-bottom:8px}
+.slotRow{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:8px}
+.slot{border:1px solid var(--line);border-radius:8px;padding:7px 2px;text-align:center;display:grid;gap:1px;color:var(--ink)}
+.slot b{font-size:18px}.slot span{font-size:13px;white-space:nowrap}
+.slot small{font-size:12px;line-height:1.25;min-height:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 4px}
+#why{margin:8px 0 0;padding:0;display:grid;gap:3px}#why:empty{display:none}#why li{list-style:none;font-size:13px;line-height:1.4;overflow-wrap:anywhere}#why b{font-weight:600}
+.slot.ok{border-color:#099676;background:#eefaf6;color:#06624e}.slot.ng{border-color:#c0392b;background:#fff3f4;color:#a22a1f}
+.slot.review{border-color:#c98b12;background:#fff8e6;color:#7a5200}
 #where{margin-top:12px;padding:12px 18px}
 .code{font:14px/1.35 Consolas,"Microsoft YaHei",monospace;word-break:break-all;color:var(--ink)}
-@media(max-width:640px){#entries{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,1fr);gap:10px 0}}
+@media(max-width:640px){#state{grid-template-columns:1fr}#entries{justify-content:stretch}.stats{gap:10px 0}}
 </style>
 <header><div class="bar">
  <div class="brand"><b>CCL</b><h1>自动检测系统</h1><span id="version"></span></div>
+ <nav id="links" aria-label="其他页面"><a id="data" href="/data">测试数据</a><a href="/diagnostics">设备诊断</a><a href="/setup">工程设置</a></nav>
 </div></header>
 <main>
  <div class="feedback" id="error" role="alert"></div>
  <div class="feedback" id="warning" role="alert"></div>
  <div class="spread" id="station"><h2 id="title">正在连接本机工作台…</h2><span class="sub" id="launched"></span></div>
- <div id="entries">
-  <button class="primary" id="produce" disabled><span id="produceLabel">启动生产</span><small id="produceHint"></small></button>
-  <a class="button" id="data" href="/data">测试数据<small>查询 · 导出 · 打开文件夹</small></a>
-  <a class="button" href="/diagnostics">设备诊断<small>检查各仪器</small></a>
-  <a class="button" href="/setup">工程设置<small>接线 · 参数 · 手动试测</small></a>
- </div>
  <section class="box" id="state" aria-label="当前状态">
-  <span class="dot" id="plc">PLC 状态未知</span>
-  <span class="dot" id="instrument">仪器状态未知</span>
-  <span class="dot" id="production">生产状态未知</span>
+  <div id="facts">
+   <span class="dot" id="production">生产状态未知</span>
+   <span class="dot" id="plc">PLC 状态未知</span>
+   <span class="dot" id="instrument">仪器状态未知</span>
+  </div>
+  <div id="entries">
+   <button class="primary" id="produce" disabled><span id="produceLabel">启动生产</span><small id="produceHint"></small></button>
+   <button id="pause" class="danger" hidden>暂停生产<small>停止自动授权</small></button>
+  </div>
   <p id="message" role="status"></p>
  </section>
  <div class="box stats" id="today" hidden></div>
+ <section class="box" id="slots" aria-label="上一批八个槽位" hidden></section>
+ <section class="box" id="devices" aria-label="设备状态" hidden></section>
  <section class="box" id="where"><p>数据保存位置</p><p class="code" id="results"></p></section>
 </main>
 <script>
@@ -100,7 +118,9 @@ function render(s){
  const l=s.line,names={1:'一号机 · 蓝牙与电压',2:'二号机 · 电池电检',3:'三号机 · 成品射频'};
  $('title').textContent=s.machine?names[s.machine]:'尚未完成设备设置';
  $('launched').textContent=s.produce?'产线入口启动':'';
- $('today').hidden=true;
+ $('today').hidden=true;$('devices').hidden=true;$('slots').hidden=true;$('pause').hidden=true;
+ // The device tiles below repeat PLC and instrument once a line is open.
+ $('plc').hidden=$('instrument').hidden=Boolean(l);
  if(!l){
   dot('plc','','接口未开启');dot('instrument','','仪器未检查');dot('production','','产线工作台未打开');
   $('message').textContent='';
@@ -120,13 +140,40 @@ function render(s){
  $('produceLabel').textContent=can?(a.active?'继续自动生产':'启动生产'):a.active?'查看生产':'进入产线工作台';
  $('produceHint').textContent=can?'自动开启接口并等待 PLC':!a.enabled?'自动生产未启用':'';
  $('produce').disabled=busy;
+ $('pause').hidden=!(a.active&&!a.hold&&!a.fatal);$('pause').disabled=busy;
+ tiles(l);
  if(l.stats){
   const root=$('today');root.replaceChildren();root.hidden=false;
   const head=el(root,'div');el(head,'b','今日');
-  for(const [name,key,cls] of [['总数','total'],['合格','passed','ok'],['不合格','failed','ng'],['待核','hold','review']]){
-   const pair=el(root,'dl');el(pair,'dt',name);el(pair,'dd',l.stats[key]??'—',cls||'')
+  // Scanned is not tested: machine 2 counts a piece from its scan, so the two are shown apart.
+  const c=l.counts||{},cells=[['已扫码','scanned'],['已检测','tested'],['合格','passed','ok'],['不良','failed','ng'],['待核','hold','review'],['等待检测','waiting']];
+  for(const [name,key,cls] of cells){
+   if(c[key]==null||(key==='hold'&&!c.hold))continue;
+   const pair=el(root,'dl');el(pair,'dt',name);el(pair,'dd',c[key],cls||'')
   }
+  const rate=el(root,'dl');el(rate,'dt','良率');el(rate,'dd',c.yield_pct==null?'—':c.yield_pct.toFixed(1)+'%');
+  rate.title='合格 ÷ 已检测。待核算在已检测里。';
+  const q=el(root,'p','');q.id='queue';
+  if(typeof l.queue==='number')q.textContent=l.queue===0?'扫码队列是空的，等待扫码。'
+   :l.queue<8?'已扫 '+l.queue+' 片等待检测，下一批还差 '+(8-l.queue)+' 片。'
+   :'已扫 '+l.queue+' 片等待检测，够测 '+Math.floor(l.queue/8)+' 批。';
  }
+}
+function tiles(l){
+ const root=$('devices');root.replaceChildren();root.hidden=!(l.devices||[]).length;
+ for(const d of l.devices||[]){const t=el(root,'div','','device');el(t,'b',d.name);el(t,'span',d.label,'dot '+d.kind)}
+ const box=$('slots'),b=l.latest;box.replaceChildren();box.hidden=!b||!b.slots.length;
+ if(box.hidden)return;
+ el(box,'p',(b.state==='BUSY'?'正在测第 ':'上一批 · 第 ')+b.cycle+' 批');
+ const row=el(box,'div','','slotRow'),words={PASS:'合格',OK:'合格',FAIL:'不良',NG:'不良',HOLD:'待核'},kinds={PASS:'ok',OK:'ok',FAIL:'ng',NG:'ng',HOLD:'review'};
+ for(const s of b.slots){
+  const t=el(row,'div','','slot '+(kinds[s.status]||''));el(t,'b',s.slot);el(t,'span',words[s.status]||'—');
+  el(t,'small',s.short||'');if(s.reason)t.title=s.reason
+ }
+ // Why each piece was not accepted, in full: which way, the reading, the limits and the distance.
+ const bad=b.slots.filter(s=>s.reason),list=el(box,'ul');list.id='why';
+ for(const s of bad.slice(0,3)){const li=el(list,'li','');el(li,'b','槽 '+s.slot+' · ');li.append(s.reason)}
+ if(bad.length>3)el(list,'li','另有 '+(bad.length-3)+' 片未通过，原因见产线工作台和测试数据。')
 }
 async function refresh(){
  if(busy)return;
@@ -153,6 +200,19 @@ $('produce').onclick=async()=>{
   const result=await response.json();
   if(!response.ok)throw new Error(result.error||'未能启动');
   location.href=page
+ }catch(e){$('error').textContent=e.message+' 请在产线工作台核对当前状态。'}
+ finally{busy=false;refresh()}
+};
+$('pause').onclick=async()=>{
+ if(!state||busy||!state.line)return;
+ const l=state.line,page=l.machine===2?'/m2':'/m1';
+ if(!confirm('确认暂停自动生产？\n程序将不再自动授权 PLC。正在测的这一批会测完。'))return;
+ busy=true;$('pause').disabled=true;
+ try{
+  const response=await fetch(page+'/auto_stop',{method:'POST',cache:'no-store',
+   headers:{'Content-Type':'application/json','X-Panel':state.token},body:JSON.stringify({confirmed:true,stamp:l.stamp})});
+  const result=await response.json();
+  if(!response.ok)throw new Error(result.error||'未能暂停');
  }catch(e){$('error').textContent=e.message+' 请在产线工作台核对当前状态。'}
  finally{busy=false;refresh()}
 };

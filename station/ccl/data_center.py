@@ -35,11 +35,12 @@ _SVG = re.compile(r"slot-[1-8]-[A-Za-z0-9_.-]{1,40}\.svg")
 # Reason groups for the summary. Each is matched against the reason text the stations write themselves
 # (m1_inspection, m1_live.evaluate, cmp180_analysis.judge, pulse_analysis, m2_line.decide).
 _M1_REASONS = (
-    ("压降电阻超限", ("压降计算电阻超限",)),
-    ("电压越限", ("电压越限",)),
-    ("射频功率超限", ("power_dbm",)),
-    ("射频频率超限", ("freq_",)),
+    ("压降电阻超限", ("压降计算电阻超限", "压降电阻偏高")),
+    ("电压越限", ("电压越限", "电压偏低", "电压偏高")),
+    ("射频功率超限", ("power_dbm", "功率偏低", "功率偏高")),
+    ("射频频率超限", ("freq_", "频率准确度", "频率漂移", "频偏")),
     ("蓝牙未读全", ("未取得同一标签", "无有效读数", "未触发")),
+    ("电压波形异常", ("未检测到有效电压", "电压为负", "疑似工频干扰", "波形异常")),
     ("压降脉冲不足", ("有效脉冲", "未捕获压降脉冲", "有效压降组数不足")),
     ("标签编号重复", ("编号重复",)),
 )
@@ -48,6 +49,9 @@ _M2_REASONS = (
     ("缺码", ("两个码均未识别", "仅识别一个码")),
     ("二维码重复", ("二维码重复",)),
     ("无有效读数", ("无有效读数",)),
+    # Since v0.4.24 the reason says which way and by how much. Older records say 越限 (see reason_groups).
+    ("电压越限", ("电压偏低", "电压偏高")),
+    ("内阻越限", ("内阻偏低", "内阻偏高")),
 )
 OTHER_REASON = "其他"
 

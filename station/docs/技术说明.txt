@@ -1,4 +1,4 @@
-CCL-Field v0.4.23    命令行与联测记录
+CCL-Field v0.4.24    命令行与联测记录
 
 主入口自动启动 desk 网页。设置保存在本机，workbench.local.json 记录工位与射频模式。
 诊断输出在 Results/diagnostics，不占生产批号。traffic.json 按事件记录收发原始字节、命令及耗时，exceptions.json 记录异常。JS320 采样保存为 NPY。

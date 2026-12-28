@@ -9,6 +9,7 @@ from time import perf_counter
 from uuid import uuid4
 
 from . import cmp180_analysis as radio, field_results, m1_live, m1_rf_evidence
+from . import limits
 from .m1_store import PORTS
 from .station import dump
 
@@ -89,6 +90,22 @@ def _rf_complete(rf, tag, cfg):
                     and all(radio.valid_number(c.get(k)) for k in cfg["limits"]) for c in channels))
 
 
+def judged_voltage(values, low, high):
+    """The one reading that stands for the piece, and the reject reason if any reading is outside.
+
+    The table and the reason must show the same number. It is the reading farthest outside the
+    limits, or the lowest reading when all are inside.
+    """
+    outside = [v for v in values if not low <= v <= high]
+    if not outside:
+        return min(values), ""
+    worst = max(outside, key=lambda v: max(low - v, v - high))
+    text = limits.outside("电压", worst, low, high, "V", digits=3)
+    if len(outside) > 1:
+        text += f"（{len(values)} 组读数里 {len(outside)} 组超限，这是偏离最大的一组）"
+    return worst, text
+
+
 def _decide(row, part, event, cfg, config):
     rf, pulse = event["rf"], part["pulse"]
     channel = row["channel"]
@@ -146,16 +163,17 @@ def _decide(row, part, event, cfg, config):
     if not all(map(radio.valid_number, values)):
         row["reason"] = "判定电压缺失"
         return
-    outside = [v for v in values if not config["v_min"] <= v <= config["v_max"]]
-    row.update(volts=min(outside or values), voltages=values)
+    worst, voltage_fault = judged_voltage(values, config["v_min"], config["v_max"])
+    row.update(volts=worst, voltages=values)
     if part["status"] not in ("OK", "NG"):
         row["reason"] = part["reason"]
         return
     failed = [part["reason"]] if part["status"] == "NG" else []
-    if outside:
-        failed.append("电压越限")
+    if voltage_fault:
+        failed.append(voltage_fault)
     status = "FAIL" if failed else "PASS"
-    row.update(status=status, code=_CODES[status], reason="，".join(failed) or "电压、压降电阻和射频通过")
+    row.update(status=status, code=_CODES[status],
+               reason=limits.SEPARATOR.join(failed) or "电压、压降电阻和射频通过")
 
 
 def measure(panel, trigger_id, cycle, config, stop):

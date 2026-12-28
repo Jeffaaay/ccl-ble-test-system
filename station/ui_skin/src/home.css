@@ -1,8 +1,13 @@
 /* ---- home.html : 首页 ---- */
 !!#uiSkinNotes{display:none}
 #station h2{font-size:24px}
-#entries .button,#entries button{border-radius:8px;min-height:92px;font-size:20px}
+#entries button{border-radius:8px;min-height:60px;font-size:18px}
 #entries small{font-weight:400;opacity:1;color:inherit}
+#links a{color:var(--g900);font-size:15px;border-radius:4px}
+#links a:hover{background:var(--g100,#f2f2f2);text-decoration:underline}
+.stats dt{color:var(--g900)}
+#queue{border-top:1px solid var(--g300);color:var(--g900)}
+.slot small,#why li{color:var(--g900)}
 #state{border:1px solid var(--g420);border-radius:8px;padding:16px 20px}
 .dot{border:0;padding:0;background:transparent;gap:10px;color:var(--g900)}
 .dot:before{display:block;background:var(--g420)}
@@ -15,3 +20,9 @@
 #warning{border-color:var(--yl);box-shadow:inset 8px 0 0 var(--ylbar)}
 #where{border-top:1px solid var(--g420);padding:16px 0 0;margin-top:20px}
 .code{font-family:var(--mono);color:var(--g900)}
+#devices,#slots{border:1px solid var(--g420);border-radius:8px;padding:16px 20px}
+.device b{color:var(--g900)}
+.slot{border:1px solid var(--g420);border-radius:6px;background:#fff;color:var(--g900)}
+.slot.ok{border:2px solid var(--ok);background:#fff;color:var(--g900)}
+.slot.ng{border:2px solid var(--ng);background:#fff;color:var(--g900)}
+.slot.review{border:2px solid var(--ylbar);background:#fff;color:var(--g900)}

@@ -92,7 +92,9 @@ th.power small{display:block;font-size:11px}
 #verifyReason{grid-column:1/-1}
 fieldset{border:0;padding:0;margin:0;min-width:0}
 #verifyForm h3{margin-bottom:4px}
-#verifyInputs{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:10px}
+#verifyInputs,#debugInputs{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:10px}
+#debugForm{border-top:1px solid var(--line)}#debugForm h3{margin-bottom:4px}#debugInputs input{padding:7px 9px}
+#debugData{margin-top:10px}.groupSave{margin:8px 0 2px}
 #verifyInputs input,#verifyInputs select{padding:7px 9px}
 .wide{grid-column:1/-1}#verifyHelp{margin-top:7px}
 #historyTable{min-width:1220px}
@@ -254,6 +256,22 @@ details{border-top:1px solid var(--line);margin-top:20px;padding-top:14px}summar
      </fieldset>
      <p id="verifyHelp"></p>
     </form>
+    <form class="pad" id="debugForm">
+     <h3>复检调试</h3>
+     <p>不需要首测记录，结果不写入生产记录。单独读第九路的标签 ID，也可以和二维码比对。</p>
+     <fieldset id="debugInputs" disabled>
+      <label class="wide">二维码原文（选填）<input id="debugQr" type="text" autocomplete="off" maxlength="256" placeholder="留空只读 ID。扫码枪测试：光标放这里扫一下"></label>
+      <small class="wide" id="scanEcho"></small>
+      <button id="debugRead" class="wide">读第九路 ID</button>
+     </fieldset>
+     <dl id="debugData" hidden>
+      <dt>结果</dt><dd id="debugState">—</dd>
+      <dt>读到的 ID</dt><dd id="debugTag" class="code">—</dd>
+      <dt>三频道功率</dt><dd id="debugPower">—</dd>
+      <dt>首测记录</dt><dd id="debugFirst">—</dd>
+      <dd id="debugReason" class="sub" role="status"></dd>
+     </dl>
+    </form>
    </section>
   </div>
  </section>
@@ -283,6 +301,7 @@ details{border-top:1px solid var(--line);margin-top:20px;padding-top:14px}summar
   <form id="configForm" class="box pad">
    <h2>八路共用限值</h2>
    <p id="configHelp">请先关闭服务，再保存参数。</p>
+   <p>改了哪一组，就只保存哪一组，其他组保持已保存的值。还没确定的项可以先空着，开启服务前程序会统一检查。</p>
    <fieldset id="inputs" disabled>
     <div class="inputs">
      <label class="wide">电压判定依据<select id="voltage_mode">
@@ -296,6 +315,7 @@ details{border-top:1px solid var(--line);margin-top:20px;padding-top:14px}summar
      <label>功率下限（含）dBm<input type="number" id="dbm_min" step="any"></label>
      <label>功率上限（含）dBm<input type="number" id="dbm_max" step="any"></label>
     </div>
+    <div class="actions groupSave"><button type="button" class="compact" data-save="voltage">只保存电压参数</button><button type="button" class="compact" data-save="radio">只保存蓝牙参数</button></div>
     <p>休眠电压和发射谷值取参与表观电阻计算的前 3–10 组有效脉冲，每组电压都须在限值内。表中优先显示越界值，均在范围内时显示最低值。</p>
     <p>三个广播频道的标称功率和峰值均使用同一功率范围。</p>
     <div class="flow">
@@ -317,6 +337,7 @@ details{border-top:1px solid var(--line);margin-top:20px;padding-top:14px}summar
       <p>每批只发一次，不加换行。收齐八位后无需回复。0 合格，1 不合格。</p>
       <p>未授权、忙或待核时不回包。超时或未收齐八位须停机核对，禁止放行或重发。</p>
      </div>
+     <div class="actions groupSave"><button type="button" class="compact" data-save="plc">只保存 PLC 参数</button></div>
      <div class="inputs">
       <label>复核传输模式<select id="verify_protocol" required>
        <option value="tcp">普通 TCP 文本（UTF-8）</option>
@@ -333,6 +354,7 @@ details{border-top:1px solid var(--line);margin-top:20px;padding-top:14px}summar
      <div class="inputs">
       <label>第九路射频口<select id="verify_rf" required></select></label>
      </div>
+     <div class="actions groupSave"><button type="button" class="compact" data-save="verify">只保存复检参数</button></div>
     </div>
     <div class="flow" id="autoBox">
      <h2>自动生产</h2>
@@ -341,6 +363,7 @@ details{border-top:1px solid var(--line);margin-top:20px;padding-top:14px}summar
       <label class="wide check"><input id="auto_production" type="checkbox" autocomplete="off">启用自动生产</label>
       <label class="wide check"><input id="auto_print" type="checkbox" autocomplete="off">自动生产时发送喷码数据</label>
      </div>
+     <div class="actions groupSave"><button type="button" class="compact" data-save="auto">只保存自动生产设置</button></div>
      <p>上批未结束、有待核项、喷码未核对或记录存储异常时不会自动授权，须在本机处理。撤销授权或关闭服务即暂停自动生产。</p>
      <p>PLC 断线后重新连接，且没有未结束批次时，会自动重新授权。</p>
     </div>
@@ -351,8 +374,9 @@ details{border-top:1px solid var(--line);margin-top:20px;padding-top:14px}summar
       <label>喷码机 IPv4<input id="printer_host" type="text" maxlength="15" autocomplete="off" required></label>
       <label>喷码机端口<input id="printer_port" type="number" min="1" max="65535" step="1" required></label>
      </div>
+     <div class="actions groupSave"><button type="button" class="compact" data-save="printer">只保存喷码机参数</button></div>
     </div>
-    <div class="actions"><button class="primary" id="save">保存参数</button><button type="button" id="restore">还原已保存值</button></div>
+    <div class="actions"><button class="primary" id="save">全部保存</button><button type="button" id="restore">还原已保存值</button></div>
    </fieldset>
   </form>
   <section class="box pad">
@@ -428,11 +452,11 @@ function formatLimits(c){
 function stats(s){
  const root=$('todayStats');root.replaceChildren();const title=el(root,'div');
  el(title,'b','今日联测');el(title,'small',s.today).style.display='block';
- const data=s.stats,judged=data.passed+data.failed;
- const values={...data,judged,yieldPct:judged?(100*data.passed/judged).toFixed(1)+'%':'—'};
- for(const [label,key,cls] of [['总数','total'],['已判','judged'],['合格','passed','ok'],['不合格','failed','ng'],['待核','hold','review'],['良率','yieldPct','ok']]){
+ const data=s.stats,tested=data.passed+data.failed+data.hold;
+ const values={...data,tested,yieldPct:tested?(100*data.passed/tested).toFixed(1)+'%':'—'};
+ for(const [label,key,cls] of [['总数','total'],['已检测','tested'],['合格','passed','ok'],['不合格','failed','ng'],['待核','hold','review'],['良率','yieldPct','ok']]){
   const pair=el(root,'dl');el(pair,'dt',label);el(pair,'dd',values[key]??'—',cls);
-  if(key==='yieldPct')pair.title='合格数 ÷ 已判数。待核与测量中不计入。'
+  if(key==='yieldPct')pair.title='合格数 ÷ 已检测数。待核算在已检测里，测量中的不算。各页面算法相同。'
  }
 }
 function badge(node,status,empty,code){
@@ -596,6 +620,71 @@ function loadConfig(s){
 }
 $('configForm').oninput=()=>{dirty=true;$('printEnable').checked=false;protocolFields();locks()};
 $('restore').onclick=()=>{loadConfig(state);$('error').textContent='';locks()};
+// One group of settings is saved by itself. The other groups keep what is stored on this PC.
+const groupFields={voltage:['voltage_mode','v_min','v_max'],radio:['dbm_min','dbm_max'],plc:['host','plc_protocol','port','plc_ip'],
+ verify:['verify_protocol','verify_port','verify_ip','verify_rf'],auto:['auto_production','auto_print'],printer:['printer_host','printer_port']};
+const groupNames={voltage:'电压参数',radio:'蓝牙参数',plc:'PLC 参数',verify:'复检参数',auto:'自动生产设置',printer:'喷码机参数'};
+function fieldValue(k){const e=$(k);return e.type==='checkbox'?e.checked:e.type==='number'?(e.value===''?null:e.valueAsNumber):e.value.trim()}
+function loadGroup(s,g){
+ for(const k of groupFields[g]){const e=$(k),v=s.config[k];if(e.type==='checkbox')e.checked=v===true;else e.value=v??''}
+ protocolFields();editStamp=s.stamp
+}
+function unsaved(s){return Object.values(groupFields).flat().some(k=>String(fieldValue(k)??'')!==String(s.config[k]??''))}
+function saveGroup(g){
+ if($('inputs').disabled||$('save').disabled)return;
+ const fail=text=>{$('error').textContent=text},port=n=>Number.isInteger(n)&&n>=1&&n<=65535;
+ const c={order:state.config.order};
+ for(const k of groupFields[g])c[k]=fieldValue(k);
+ const merged={...state.config,...c};
+ if(g==='voltage'&&c.v_min!==null&&c.v_max!==null&&!(c.v_min>=0&&c.v_min<c.v_max))return fail('电压下限须不小于 0 且低于上限。');
+ if(g==='radio'&&c.dbm_min!==null&&c.dbm_max!==null&&!(c.dbm_min<c.dbm_max))return fail('功率下限须低于上限。');
+ if(g==='plc'){
+  if(!isTcp(c))c.plc_ip='';
+  if(!validIPv4(c.host))return fail('请填写本机监听网卡的 IPv4 地址。');
+  if(!port(c.port))return fail('请核对 PLC 端口（1 至 65535）。');
+  if(c.plc_ip&&!validIPv4(c.plc_ip))return fail('PLC 客户端地址须为 IPv4，暂不确定时留空。');
+  if(state.pending&&!samePlc(merged,state.pending.config))return fail('上批未结束，请保留原 PLC 传输模式和地址。')
+ }
+ if(g==='verify'){
+  if(!verifyTcp(c))c.verify_ip='';
+  if(!port(c.verify_port))return fail('请核对复核端口（1 至 65535）。');
+  if(c.verify_ip&&!validIPv4(c.verify_ip))return fail('请填写允许接入的复核客户端 IPv4 地址，留空不启用。')
+ }
+ if(g==='printer'&&(!validIPv4(c.printer_host)||!port(c.printer_port)))return fail('请核对喷码机 IPv4 地址和端口（1 至 65535）。');
+ if(g==='auto'){
+  c.auto_print=c.auto_production&&c.auto_print;
+  if(c.auto_production&&!configured(merged))return fail('启用自动生产前，请先保存电压依据和四项限值。');
+  const s=state.config;
+  if((c.auto_production&&!s.auto_production)||(c.auto_print&&!s.auto_print)){
+   const review=[c.auto_production&&!s.auto_production?'确认在本机启用自动生产？':'确认自动生产时发送喷码数据？',
+    '启动后程序自行开启服务，PLC 连接后自动授权，收到信号即执行真实八路联测。',
+    c.auto_print?'新批次会向喷码机 '+s.printer_host+':'+s.printer_port+' 发送数据。回执不代表喷印成功。':'不发送喷码数据。',
+    '上批未结束、有待核项、喷码未核对或记录存储异常时不会自动授权。'];
+   if(!confirm(review.join('\n')))return
+  }
+ }
+ const missing=g==='plc'&&isTcp(c)&&!c.plc_ip?' PLC 客户端地址还空着，开启服务前须补上。':'';
+ send('save',{config:c,group:g},'已保存'+groupNames[g]+'，其他组未改动。'+missing)
+}
+for(const b of document.querySelectorAll('[data-save]'))b.onclick=()=>saveGroup(b.dataset.save);
+$('debugQr').oninput=()=>{const v=$('debugQr').value;$('scanEcho').textContent=v?'已收到 '+v.length+' 个字符：'+v:''};
+$('debugForm').onsubmit=e=>{
+ e.preventDefault();
+ if($('debugInputs').disabled)return;
+ send('verify_debug',{qr:$('debugQr').value.trim()},'已开始读取第九路，结果不写入生产记录。')
+};
+function renderDebug(d){
+ $('debugData').hidden=!d;
+ if(!d)return;
+ const words={BUSY:'读取中',READ:'已读到 ID',MATCH:'一致',MISMATCH:'不一致',HOLD:'未完成'};
+ $('debugState').textContent=(words[d.state]||d.state)+' · '+d.port+' · '+d.at.slice(11,19);
+ $('debugTag').textContent=d.tag_id||'—';
+ const power=[37,38,39].map(k=>typeof d.power_dbm?.[k]==='number'?d.power_dbm[k].toFixed(1):'—');
+ $('debugPower').textContent=power.every(x=>x==='—')?'—':'37 / 38 / 39：'+power.join(' / ')+' dBm（未加衰减补偿）';
+ const f=d.first,status={PASS:'合格',FAIL:'不合格',HOLD:'待核'};
+ $('debugFirst').textContent=f?'第 '+f.cycle+' 批 · 槽 '+f.slot+' · '+(status[f.status]||f.status):d.tag_id?'本机没有这个 ID 的首测记录':'—';
+ $('debugReason').textContent=d.reason+(d.qr?'（二维码 '+d.qr+'）':'')
+}
 function maskKeys(){
  $('copyStatus').textContent='';
  for(const [role] of clients){$(role+'Key').value='';$(role+'Show').textContent='显示'}
@@ -651,6 +740,7 @@ function locks(){
  $('reset').disabled=blocked||s.armed||printBlocked;
  $('reset').title=printBlocked?'请先核对实物与喷码队列':s.armed?'请先撤销触发授权':'核对并处理本批待核项';
  $('verifyInputs').disabled=blocked||running||dirty||s.armed||printBlocked;
+ $('debugInputs').disabled=$('verifyInputs').disabled;
  $('verifyHelp').textContent=running?'关闭服务后可手动复核。':dirty?'请先保存或还原参数。':'请保留二维码原文，未识别时填写 NA。';
  $('inputs').disabled=blocked||running||s.armed;
  $('plc_protocol').disabled=$('plc_ip').disabled=!!pending&&!mismatch;
@@ -704,6 +794,7 @@ function showInterfaces(s){
  $('tcpHint').textContent=hint
 }
 function render(s){
+ renderDebug(s.debug);
  const prev=state,g=s.gateway,c=s.config;
  if(prev&&prev.token!==s.token){location.reload();return}
  if(protocol(prev?.config)!==protocol(c)||verifyTcp(prev?.config)!==verifyTcp(c)||
@@ -774,8 +865,9 @@ async function send(action,data={},success=''){
    }
   }
   const next=await request(action,{...data,confirmed:true,stamp:action==='save'?editStamp:state.stamp});
-  if(action==='save')loadConfig(next);
+  if(action==='save'){if(data.group)loadGroup(next,data.group);else loadConfig(next)}
   render(next);
+  if(action==='save'&&data.group){dirty=unsaved(next);locks()}
   if(action==='verify')$('verifyForm').reset();
   note(success)
  }catch(e){
@@ -806,7 +898,7 @@ $('configForm').onsubmit=e=>{
  if(c.host===c.printer_host&&[c.port,c.verify_port].includes(c.printer_port)){
   $('error').textContent='喷码机地址和端口不能指向本机 PLC 或复核接口。';return
  }
- if(isTcp(c)&&!validIPv4(c.plc_ip)){$('error').textContent='请填写允许接入的 PLC 客户端 IPv4 地址。';return}
+ if(isTcp(c)&&c.plc_ip&&!validIPv4(c.plc_ip)){$('error').textContent='PLC 客户端地址须为 IPv4，暂不确定时留空。';return}
  if(c.verify_ip&&!validIPv4(c.verify_ip)){$('error').textContent='请填写允许接入的复核客户端 IPv4 地址，留空不启用。';return}
  if(state.pending&&!samePlc(c,state.pending.config)){$('error').textContent='上批未结束，请保留原 PLC 传输模式和地址。';return}
  if(c.port===c.verify_port){$('error').textContent='PLC 和复核端须分别使用不同的监听端口。';return}

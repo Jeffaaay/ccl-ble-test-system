@@ -509,3 +509,38 @@ class Desktop(TestCase):
         self.assertIn("usb/JS320-DEMO.npy", self.files)
         self.assertNotIn("usb/JS320-DEMO.svg", self.files)
         self.request("/usb-wave/"+state["key"], code=404)
+
+class HomeTiles(TestCase):
+    """The landing page repeats what the station already knows. It never probes a device by itself."""
+    def state(self, **over):
+        s = dict(gateway=dict(running=False, plc=False, verify=False), auto={}, latest=None, printer={},
+                 print_enabled=False, config=dict(verify_ip="", verify_protocol="tcp"))
+        s.update(over)
+        return s
+
+    def test_machine_1_tiles(self):
+        idle = {t["name"]: (t["kind"], t["label"]) for t in desk.Desk._devices(True, self.state())}
+        self.assertEqual({"蓝牙仪器": ("", "未检查"), "电压仪器与八选一板": ("", "尚无电压读数"), "PLC": ("", "接口未开启"),
+                          "喷码机": ("", "未发送"), "复检设备": ("", "未启用")}, idle)
+        rows = [dict(slot=1, status="PASS", volts=3.01, reason="电压、压降电阻和射频通过"),
+                dict(slot=2, status="FAIL", volts=None, acquisition_ng=True, reason="未取得同一标签的三频道完整读数")]
+        busy = self.state(gateway=dict(running=True, plc=True, verify=True), auto=dict(instrument=True),
+                          latest=dict(cycle=7, state="ACK", rows=rows), printer=dict(blocked=True),
+                          config=dict(verify_ip="192.0.2.7", verify_protocol="tcp"))
+        tiles = {t["name"]: (t["kind"], t["label"]) for t in desk.Desk._devices(True, busy)}
+        self.assertEqual({"蓝牙仪器": ("on", "可连接"), "电压仪器与八选一板": ("on", "上批采集正常"), "PLC": ("on", "已连接"),
+                          "喷码机": ("off", "有任务待核对"), "复检设备": ("on", "已连接")}, tiles)
+        rows[0].update(volts=None, reason="八选一板 采集失败，TimeoutError timed out")
+        self.assertEqual(("off", "上批采集异常"), tuple(desk.Desk._devices(True, busy)[1][k] for k in ("kind", "label")))
+        waiting = self.state(gateway=dict(running=True, plc=False, verify=False), auto=dict(instrument=False),
+                             config=dict(verify_ip="", verify_protocol="ws"))
+        tiles = {t["name"]: t["label"] for t in desk.Desk._devices(True, waiting)}
+        self.assertEqual(("连不上", "等待连接", "等待连接"), (tiles["蓝牙仪器"], tiles["PLC"], tiles["复检设备"]))
+
+    def test_machine_2_tiles_and_last_batch(self):
+        self.assertEqual(["内阻仪", "PLC"], [t["name"] for t in desk.Desk._devices(False, self.state())])
+        self.assertIsNone(desk.Desk._latest(None))
+        batch = dict(cycle=3, state="DONE", rows=[dict(slot=i, status="OK" if i != 4 else "NG", volts=1.5) for i in range(1, 9)])
+        latest = desk.Desk._latest(batch)
+        self.assertEqual((3, "DONE", [(i, "OK" if i != 4 else "NG") for i in range(1, 9)]),
+                         (latest["cycle"], latest["state"], [(s["slot"], s["status"]) for s in latest["slots"]]))

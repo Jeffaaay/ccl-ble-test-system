@@ -1,4 +1,5 @@
 import json
+import socket
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -67,6 +68,16 @@ class FieldHandler(_LocalHandler):
 
 
 class FieldConsole(ThreadingHTTPServer):
+    # The workbench has a fixed address. On Windows SO_REUSEADDR would let a second program
+    # bind a port that is already listening, so the port is taken exclusively there.
+    allow_reuse_address = not hasattr(socket, "SO_EXCLUSIVEADDRUSE")
+    allow_reuse_port = False
+
+    def server_bind(self):
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
     def __init__(self, results, port=0, handler=FieldHandler):
         super().__init__(("127.0.0.1", port), handler)
         self.results = Path(results).absolute()

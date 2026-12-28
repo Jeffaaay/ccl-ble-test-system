@@ -106,13 +106,18 @@ class TcpWorkbench(TestCase):
         self.assertEqual(self.api("state")["stats"]["total"], 24)
 
     def test_config_requires_protocol_and_concrete_tcp_client(self):
-        for protocol, ip in (("udp", LOCAL), ("tcp", ""), ("tcp", "0.0.0.0"), ("tcp", "localhost"),
-                             ("tcp", "224.1.1.1"), ("tcp_binary", ""), ("tcp_binary", "255.255.255.255")):
+        for protocol, ip in (("udp", LOCAL), ("tcp", "0.0.0.0"), ("tcp", "localhost"),
+                             ("tcp", "224.1.1.1"), ("tcp_binary", "255.255.255.255")):
             with self.subTest(protocol=protocol, ip=ip):
                 self.act("save", 400, config=dict(self.config, plc_protocol=protocol, plc_ip=ip))
         blank = dict(self.config, plc_protocol="tcp", plc_ip=LOCAL, voltage_mode="",
                      v_min=None, v_max=None, dbm_min=None, dbm_max=None)
-        self.act("save", 400, config=dict(blank, v_min=2.8))
+        # Since v0.4.24 an address or a limit still to be decided may be stored. The service will not open on it.
+        for unfinished in (dict(self.config, plc_protocol="tcp", plc_ip=""),
+                           dict(self.config, plc_protocol="tcp_binary", plc_ip=""), dict(blank, v_min=2.8)):
+            with self.subTest(unfinished=unfinished):
+                self.act("save", config=unfinished)
+                self.assertIn("补全", self.act("listen", 400)["error"])
         self.act("save", config=blank)
         self.act("listen")
         client = self.attach(arm=False)

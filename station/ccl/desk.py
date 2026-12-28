@@ -1,6 +1,7 @@
 """Local operator setup, saved per workstation. Saving never connects to hardware."""
 import argparse
 from contextlib import contextmanager
+import errno
 from datetime import datetime, timezone
 from hashlib import sha256
 from ipaddress import IPv4Address
@@ -13,9 +14,11 @@ import sys
 import threading
 from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs
+from urllib.request import ProxyHandler, build_opener
 import webbrowser
 
 from . import cmp180_live, data_center, diagnostic, m1_live, m23_live
+from . import limits
 from .cmp180_routing import ID_ONLY, routing_options
 from .live_panel import LiveHandler, Panel
 from .web import FieldConsole
@@ -303,8 +306,71 @@ class Desk(FieldConsole):
                 running=gateway["running"], plc=gateway["plc"], peer=gateway.get("peer", ""),
                 ready=s.get("ready", ""), message=s["message"], warning=s.get("warning", ""),
                 stats=s.get("stats"), auto=s.get("auto"),
-                pending=dict(cycle=pending["cycle"], state=pending["state"]) if pending else None)
+                pending=dict(cycle=pending["cycle"], state=pending["state"]) if pending else None,
+                latest=self._latest(s.get("latest")), devices=self._devices(first, s),
+                counts=self._counts(first, s.get("stats")),
+                queue=None if first or type(s.get("waiting")) is not int else s["waiting"])
         return out
+
+    @staticmethod
+    def _counts(first, stats):
+        """Today's numbers for the landing page.
+
+        Machine 2 counts a piece as soon as it is scanned. Those still waiting are shown apart, so
+        that "tested" only holds pieces with a result. Yield is passed over tested; a piece on hold
+        counts as tested, so the yield is never overstated.
+        """
+        if not isinstance(stats, dict):
+            return None
+        number = lambda key: stats.get(key) if type(stats.get(key)) is int else 0
+        passed, failed, hold = number("passed"), number("failed"), number("hold")
+        tested = passed + failed + hold
+        waiting = None if first else number("waiting") + number("busy")
+        return dict(scanned=None if first else tested + waiting, tested=tested, passed=passed, failed=failed,
+                    hold=hold, waiting=waiting, yield_pct=round(100 * passed / tested, 1) if tested else None)
+
+    @staticmethod
+    def _latest(batch):
+        """The last batch as eight slot verdicts for the landing page."""
+        rows = batch.get("rows") if isinstance(batch, dict) else None
+        if not isinstance(rows, list):
+            return None
+        slots = []
+        for r in rows:
+            if isinstance(r, dict):
+                fine = r.get("status") in ("PASS", "OK")
+                reason = "" if fine else str(r.get("reason") or "")
+                slots.append(dict(slot=r.get("slot"), status=r.get("status"), short=limits.short(reason), reason=reason))
+        return dict(cycle=batch.get("cycle"), state=batch.get("state"), slots=slots)
+
+    @staticmethod
+    def _devices(first, s):
+        """Device tiles for the landing page. Each one only repeats what the station already knows."""
+        gateway, auto = s["gateway"], s.get("auto") or {}
+        def tile(name, kind, label):
+            return dict(name=name, kind=kind, label=label)
+        seen = auto.get("instrument")
+        meter = tile("蓝牙仪器" if first else "内阻仪", "on" if seen is True else "off" if seen is False else "",
+                     "可连接" if seen is True else "连不上" if seen is False else "未检查")
+        plc = tile("PLC", "on" if gateway["plc"] else "wait" if gateway["running"] else "",
+                   "已连接" if gateway["plc"] else "等待连接" if gateway["running"] else "接口未开启")
+        if not first:
+            return [meter, plc]
+        batch = s.get("latest") or {}
+        rows = [r for r in batch.get("rows") or [] if isinstance(r, dict)]
+        # Only what the last batch shows: a reason naming the board or the meter, or a voltage that was read.
+        failed = any(word in str(r.get("reason", "")) for r in rows for word in ("八选一", "JS320", "USB"))
+        read = any(type(r.get("volts")) in (int, float) for r in rows)
+        capture = tile("电压仪器与八选一板", "off" if failed else "on" if read else "",
+                       "上批采集异常" if failed else "上批采集正常" if read else "尚无电压读数")
+        printer = s.get("printer") or {}
+        ink = tile("喷码机", "off" if printer.get("blocked") else "on" if s.get("print_enabled") else "",
+                   "有任务待核对" if printer.get("blocked") else "已授权发送" if s.get("print_enabled") else "未发送")
+        enabled = bool(s["config"].get("verify_ip")) or s["config"].get("verify_protocol") == "ws"
+        check = tile("复检设备", "on" if gateway.get("verify") else "wait" if enabled and gateway["running"] else "",
+                     "已连接" if gateway.get("verify") else "等待连接" if enabled and gateway["running"]
+                     else "未启用" if not enabled else "接口未开启")
+        return [meter, capture, plc, ink, check]
 
     def settings(self):
         result = dict(mode=self.mode, radio_mode=self.radio_mode, token=self.panel.token, stamp=revision(self.base),
@@ -582,6 +648,47 @@ class DeskHandler(LiveHandler):
         return super().action(data)
 
 
+# The workbench answers at one fixed local address, so that pages can be bookmarked:
+# /home, /m1, /m2, /field and /data. PLC and printer ports are set separately.
+PORT = 8080
+
+
+def occupant(port):
+    """The version of a CCL workbench already answering on this port, or None for anything else."""
+    try:
+        opener = build_opener(ProxyHandler({}))
+        with opener.open(f"http://127.0.0.1:{port}/home/state", timeout=2) as reply:
+            data = json.loads(reply.read(65536))
+        version = data.get("version") if isinstance(data, dict) else None
+        return version if isinstance(version, str) and data.get("machine") in (1, 2, 3, None) else None
+    except (OSError, ValueError):
+        return None
+
+
+def wait_for_enter(text):
+    if sys.stdin is not None and sys.stdin.isatty():
+        try:
+            input(text)
+        except (EOFError, KeyboardInterrupt):
+            pass
+
+
+def port_taken(port, auto, page, version):
+    """Report why the fixed port could not be opened. Returns the process exit code."""
+    other = occupant(port)
+    if other is None:
+        print(f"启动失败：本机 {port} 端口已被其他程序占用，工作台无法使用固定地址 127.0.0.1:{port}。", flush=True)
+        print("请关闭占用该端口的程序后重新启动。", flush=True)
+        print(f"临时改用其他端口：CCL-Field.exe desk --port {port + 1}（网页地址随之改变，收藏的地址需重新保存）。", flush=True)
+        return 1
+    print(f"127.0.0.1:{port} 上已有一个 CCL 工作台在运行（版本 {other}），它来自另一个文件夹。本次未启动新的。", flush=True)
+    if other != version:
+        print(f"注意：正在运行的是 {other}，本文件夹是 {version}。要换用本文件夹的版本，请先在网页点「退出」或关闭原窗口，再启动。", flush=True)
+    show_workbench(f"127.0.0.1:{port}", auto, page)
+    wait_for_enter("按回车关闭本提示，原工作台会继续运行。")
+    return 0
+
+
 def show_workbench(address, auto, page="/field"):
     url = f"http://{address}{page}"
     print(f"工作台地址  {url}", flush=True)
@@ -618,11 +725,7 @@ def instance(base, auto, page="/field"):
             if page != "/field":
                 print("产线入口未生效。请在原工作台点「退出」后再启动，或在网页上启动自动生产。", flush=True)
             show_workbench(addr, auto, page)
-            if sys.stdin is not None and sys.stdin.isatty():
-                try:
-                    input("按回车关闭本提示，原工作台会继续运行。")
-                except (EOFError, KeyboardInterrupt):
-                    pass
+            wait_for_enter("按回车关闭本提示，原工作台会继续运行。")
             yield False
             return
         yield file
@@ -631,7 +734,7 @@ def instance(base, auto, page="/field"):
 def launch(args, version):
     parser = argparse.ArgumentParser(prog="desk", allow_abbrev=False)
     parser.add_argument("--no-open", action="store_true")
-    parser.add_argument("--port", type=int, default=0)
+    parser.add_argument("--port", type=int, default=PORT, help=f"网页端口，默认固定为 {PORT}；0 为随机端口")
     parser.add_argument("--produce", action="store_true", help="产线入口：按已保存的设置进入自动生产")
     parser.add_argument("--machine", type=int, choices=(1, 2), default=1, help="产线入口对应的工位，默认一号机")
     parser.add_argument("--home", action="store_true", help="打开首页")
@@ -642,7 +745,14 @@ def launch(args, version):
     with instance(base, not options.no_open, page) as lock:
         if lock is False:
             return 0
-        with Desk(base, version, options.port, produce=produce) as d:
+        try:
+            workbench = Desk(base, version, options.port, produce=produce)
+        except OSError as exc:
+            # Only "address in use" is a port conflict (Windows reports 10048 or 10013).
+            if not options.port or not (exc.errno == errno.EADDRINUSE or getattr(exc, "winerror", 0) in (10048, 10013)):
+                raise
+            return port_taken(options.port, not options.no_open, page, version)
+        with workbench as d:
             if lock:
                 lock.seek(0)
                 lock.truncate()

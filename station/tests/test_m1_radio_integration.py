@@ -208,7 +208,7 @@ class SlotSixIntegration(unittest.TestCase):
         self.assertEqual((row["tag_id"], row["status"]), (TAG, "NG"))
         self.assertEqual(set(report["slots"]["6"]["power_dbm"]), {"37","38","39"})
         self.assertIn("38", row["reason"])
-        self.assertIn("nominal_power_dbm", row["reason"])
+        self.assertIn("38 频道功率偏低：实测 -24.00 dBm，允许 -17.00 至 -9.00 dBm，低于下限 7.00 dBm", row["reason"])
 
     def test_bad_rf_frame_aborts_without_reusing_following_reply(self):
         broken = (GOOD, MOD, '0,26,"00000000"')

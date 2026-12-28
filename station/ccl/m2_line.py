@@ -13,6 +13,7 @@ from time import monotonic, perf_counter
 from uuid import uuid4
 
 from . import m23_live, plc_tcp, scan_tcp
+from .limits import SEPARATOR, outside
 from .m2_socket import Gateway
 from .m2_store import Store
 from .model import Piece
@@ -111,20 +112,17 @@ def decide(piece, limits, duplicate, error, *, diagnostic=""):
         if diagnostic or not m23_live.valid_hp_reading(piece.values):
             failures.append(diagnostic or "无有效读数，请核查接触、极性和调零")
         else:
-            bad = []
             if not limits["v_min"] <= volts <= limits["v_max"]:
-                bad.append("电压")
+                failures.append(outside("电压", volts, limits["v_min"], limits["v_max"], "V", digits=3))
             if not limits["r_min"] <= mohm < limits["r_max"]:
-                bad.append("内阻")
-            if bad:
-                failures.append("、".join(bad) + "越限")
+                failures.append(outside("内阻", mohm, limits["r_min"], limits["r_max"], "mΩ", open_high=True, symbol="R"))
         count = piece.values["cells"].count("NA")
         if count:
             failures.append("两个码均未识别" if count == 2 else "仅识别一个码，码位未知")
         if duplicate:
             failures.append("二维码重复")
         status = "FAIL" if failures else "PASS"
-        reason = "、".join(failures) or "电检合格"
+        reason = SEPARATOR.join(failures) or "电检合格"
     piece.decide({"PASS": "OK", "FAIL": "NG", "HOLD": "HOLD"}[status], reason)
     piece.values["electrical"] = piece.status
     return dict(slot=piece.slot, volts=volts, mohm=mohm, status=status, reason=reason,

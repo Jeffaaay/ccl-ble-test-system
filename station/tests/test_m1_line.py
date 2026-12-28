@@ -166,6 +166,59 @@ class Workbench(TestCase):
             self.assertEqual(self.api("state")["verification"]["state"],"MATCH")
             send.assert_not_called()
 
+    def test_one_group_is_saved_without_the_others(self):
+        base = self.state["config"]
+        self.assertEqual(("tcp", "", None), (base["plc_protocol"], base["plc_ip"], base["v_min"]))
+        order = dict(order=base["order"])
+        verify = dict(verify_protocol="tcp", verify_port=base["verify_port"], verify_ip="", verify_rf="RF2.5")
+        self.act("save", 400, group="other", config=verify | order)
+        self.act("save", 400, group="verify", config=dict(verify_rf="RF2.5") | order)
+        self.act("save", 400, group="verify", config=verify | order | dict(plc_ip="127.0.0.1"))
+        self.act("save", 400, group="verify", config=verify | order | dict(verify_rf="RF1.1"))
+        self.assertIn("复检参数", self.act("save", group="verify", config=verify | order)["message"])
+        saved = self.api("state")["config"]
+        self.assertEqual(base | dict(verify_rf="RF2.5"), saved)
+        self.assertIn("PLC", self.act("listen", 400)["error"])
+        plc = dict(host="127.0.0.1", plc_protocol="tcp", port=self.config["port"], plc_ip="127.0.0.1")
+        self.act("save", 400, group="plc", config=plc | order | dict(port=base["verify_port"]))
+        self.act("save", group="plc", config=plc | order)
+        self.act("save", group="voltage", config=dict(voltage_mode="sleep", v_min=2.8, v_max=3.4) | order)
+        self.assertIn("补全", self.act("listen", 400)["error"])
+        self.act("save", 400, group="radio", config=dict(dbm_min=-8, dbm_max=-18) | order)
+        self.act("save", group="radio", config=dict(dbm_min=-18, dbm_max=-8) | order)
+        self.act("save", 400, group="auto", config=dict(auto_production=False, auto_print=True) | order)
+        self.act("save", group="printer", config=dict(printer_host="192.0.2.9", printer_port=9100) | order)
+        saved = self.api("state")["config"]
+        self.assertEqual((2.8, -8, "RF2.5", "192.0.2.9", "127.0.0.1"),
+                         (saved["v_min"], saved["dbm_max"], saved["verify_rf"], saved["printer_host"], saved["plc_ip"]))
+        self.act("listen")
+        self.act("close")
+        self.d.shutdown()
+        self.d.server_close()
+        self.start()
+        self.assertEqual(saved, self.state["config"])
+
+    def test_recheck_debug_reads_the_ninth_port_without_a_first_test(self):
+        self.assertIsNone(self.state["debug"])
+        self.act("save", config=self.config)
+        self.act("verify", 400, cycle=1, slot=1, qr="000000000001")
+        self.act("verify_debug", 400, qr=" padded ")
+        for qr, state in (("", "READ"), ("000000000001", "MATCH"), ("00000000000A", "MISMATCH")):
+            self.act("verify_debug", qr=qr)
+            if (worker := self.d.line.worker):
+                worker.join(3)
+            debug = self.api("state")["debug"]
+            self.assertEqual((state, "000000000001", qr, None), (debug["state"], debug["tag_id"], debug["qr"], debug["first"]))
+        self.recheck.return_value = ("", "RF24")
+        self.act("verify_debug", qr="000000000001")
+        if (worker := self.d.line.worker):
+            worker.join(3)
+        self.assertEqual("HOLD", self.api("state")["debug"]["state"])
+        state = self.api("state")
+        self.assertEqual((None, 0), (state["verification"], state["stats"]["total"]))
+        self.act("listen")
+        self.act("verify_debug", 400, qr="")
+
     def test_printer_rejection_retains_values_blocks_replay_and_requires_review(self):
         server,plc=self.printer_setup()
         sent=self.pool.submit(serve,server,[YES,NO])
@@ -244,9 +297,13 @@ class Workbench(TestCase):
         self.assertTrue(self.state["ready"])
         self.act("manual",400)
         self.act("arm",400)
-        for bad in (dict(v_min=None),dict(dbm_max=False),dict(dbm_min=0),dict(voltage_mode=""),
+        for bad in (dict(dbm_max=False),dict(dbm_min=0),dict(v_min=3.4),
                     dict(order=list(range(1,9))),dict(port=self.config["verify_port"])):
             self.act("save",400,config=self.config|bad)
+        # Unfinished limits may be stored since v0.4.24. They are refused when the service opens.
+        for unfinished in (dict(v_min=None),dict(voltage_mode="")):
+            self.act("save",config=self.config|unfinished)
+            self.assertIn("补全",self.act("listen",400)["error"])
         self.act("save",config=self.config)
         with create_server(("127.0.0.1",self.config["verify_port"])):
             self.act("listen",400)

@@ -99,7 +99,7 @@ class Inspection(TestCase):
         self.assertEqual([r["port"] for r in rows], line.PORTS)
         self.assertEqual([r["channel"] for r in rows], self.config["order"])
         self.assertEqual([r["code"] for r in rows], [0, 0, 0, 0, 0, 1, 0, 0])
-        self.assertEqual(rows[5]["reason"], "电压越限")
+        self.assertEqual(rows[5]["reason"], "电压偏高：实测 3.080 V，允许 3.000 至 3.070 V，高于上限 0.010 V")
         self.assertEqual(rows[0]["power_dbm"], {"37": -12, "38": -12, "39": -12})
         self.assertEqual(rows[0]["peak_power_dbm"]["39"], -9.5)
         # The three frequency readings of each channel travel with the slot result.
@@ -150,8 +150,8 @@ class Inspection(TestCase):
         self.radio.captures[9:12] = self.radio.captures[12:15]
         rows = self.scan()
         self.assertEqual([r["code"] for r in rows[:5]], [1, 1, None, None, None])
-        self.assertIn("peak_power_dbm", rows[0]["reason"])
-        self.assertIn("freq_accuracy_khz", rows[1]["reason"])
+        self.assertIn("峰值功率偏高：实测", rows[0]["reason"])
+        self.assertIn("频率准确度", rows[1]["reason"])
         self.assertIn("三频道", rows[2]["reason"])
         self.assertIn("串读", rows[4]["reason"])
         self.assertEqual(self.report["slots"]["5"]["status"], "HOLD")
@@ -161,7 +161,7 @@ class Inspection(TestCase):
         self.radio.captures.insert(0, MISS)
         rows = self.scan()
         self.assertEqual([r["code"] for r in rows], [0, 0, 0, 0, 0, 1, 0, 0])
-        self.assertEqual(rows[5]["reason"], "电压越限")
+        self.assertEqual(rows[5]["reason"], "电压偏高：实测 3.080 V，允许 3.000 至 3.070 V，高于上限 0.010 V")
         for event in self.report["events"]:
             rf = event["rf"]
             slot = str(event["slots"][0])
@@ -221,7 +221,9 @@ class Inspection(TestCase):
 
     def test_resistance_failure(self):
         self.board.fail = "deep"
-        self.assertTrue(all(r["code"] == 1 and r["ohms"] > 10 for r in self.scan()))
+        rows = self.scan()
+        self.assertTrue(all(r["code"] == 1 and r["ohms"] > 10 for r in rows))
+        self.assertTrue(all(r["reason"].startswith("压降电阻偏高：实测 ") and "上限 10.00 Ω" in r["reason"] for r in rows))
 
     def test_no_release_on_bad_off_or_cancel(self):
         self.board.fail = "off"

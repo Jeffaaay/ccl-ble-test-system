@@ -37,7 +37,7 @@ class StuckInstrument(TestCase):
         self.assertEqual(self.report["errors"], [])
         self.assertEqual([r["tag_id"] for r in rows], [f"{slot:012x}" for slot in range(1, 9)])
         self.assertEqual([r["code"] for r in rows], [0, 0, 0, 0, 0, 1, 0, 0])      # as on a healthy instrument
-        self.assertEqual(rows[5]["reason"], "电压越限")
+        self.assertEqual(rows[5]["reason"], "电压偏高：实测 3.080 V，允许 3.000 至 3.070 V，高于上限 0.010 V")
         self.assertEqual(extra_reads(self.radio.commands), [TRACE] * 24)
         for event in self.report["events"]:
             self.assertEqual(event["rf"]["id_guard"]["from_trace"], 3)

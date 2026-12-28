@@ -24,13 +24,14 @@ def local_note(state):
             "HOLD": "待核，禁止放行", "ERR": "请求错误，请核对本批"}.get(state, "未能取得本批结果")
 
 
-def validate_plc(config):
+def validate_plc(config, complete=True):
+    """complete=False accepts a TCP address that is still empty: settings may be saved one group at a time."""
     if config.get("plc_protocol", "ws") not in ("ws", "tcp", "tcp_binary"):
         raise ValueError("请选择 PLC 传输模式")
     ip = config.get("plc_ip", "")
     if not isinstance(ip, str):
         raise ValueError("请填写 PLC 客户端 IPv4 地址")
-    if is_tcp(config):
+    if is_tcp(config) and (ip or complete):
         try:
             addr = IPv4Address(ip)
             if addr.is_multicast or addr.is_unspecified or addr.is_reserved:

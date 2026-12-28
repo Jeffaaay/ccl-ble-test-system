@@ -94,7 +94,7 @@ td.num,td.tight,.compact,td.code.tag{white-space:nowrap}td.code.tag{word-break:n
   <div id="spanResult" hidden>
    <div class="stats" id="spanTotal"></div>
    <div class="cols">
-    <div><h3>每日</h3><div class="scroller"><table><thead><tr><th>日期</th><th class="num">总数</th><th class="num">合格</th><th class="num">不合格</th><th class="num">待核</th><th class="num">合格率</th></tr></thead><tbody id="spanDays"></tbody></table></div></div>
+    <div><h3>每日</h3><div class="scroller"><table><thead><tr><th>日期</th><th class="num">总数</th><th class="num">合格</th><th class="num">不合格</th><th class="num">待核</th><th class="num">良率</th></tr></thead><tbody id="spanDays"></tbody></table></div></div>
     <div><h3>按槽位</h3><table><thead><tr><th>槽位</th><th class="num">不合格</th><th class="num">待核</th></tr></thead><tbody id="spanSlots"></tbody></table></div>
     <div><h3>不合格原因</h3><table><thead><tr><th>原因</th><th class="num">数量</th><th class="num">占不合格</th></tr></thead><tbody id="spanReasons"></tbody></table><p id="spanNote"></p></div>
    </div>
@@ -146,9 +146,8 @@ function current(){return info.machines.find(m=>m.machine===machine)}
 function stats(title,s){
  const root=$('today');root.replaceChildren();const head=el(root,'div');el(head,'b',title);
  if(!s){el(head,'small','没有记录').style.display='block';return}
- const judged=s.passed+s.failed;
- const values={...s,judged,rate:judged?(100*s.passed/judged).toFixed(1)+'%':'—'};
- for(const [name,key,cls] of [['总数','total'],['合格','passed','ok'],['不合格','failed','ng'],['待核','hold','review'],['合格率','rate','ok']]){
+ const values={...s,rate:rate(s.passed,s.failed,s.hold)};
+ for(const [name,key,cls] of [['总数','total'],['合格','passed','ok'],['不合格','failed','ng'],['待核','hold','review'],['良率','rate','ok']]){
   const pair=el(root,'dl');el(pair,'dt',name);el(pair,'dd',values[key]??'—',cls||'')
  }
 }
@@ -254,7 +253,8 @@ async function open(target,cycle){
 }
 document.addEventListener('click',e=>{const t=e.target.closest('[data-open]');if(t)open(t.dataset.open)});
 let spanShown=0;
-function rate(passed,failed){const judged=passed+failed;return judged?(100*passed/judged).toFixed(1)+'%':'—'}
+// Yield is the same on every page: passed over tested, and a piece on hold counts as tested.
+function rate(passed,failed,hold){const tested=passed+failed+(hold||0);return tested?(100*passed/tested).toFixed(1)+'%':'—'}
 function cell(tr,value,cls='num'){return el(tr,'td',value??'—',cls)}
 async function summarize(){
  const first=$('from').value,final=$('to').value,mine=++spanShown;
@@ -267,13 +267,13 @@ async function summarize(){
   if(r.missing||!r.days.length){$('spanStatus').textContent=r.missing?'本机还没有这台设备的记录。':'这段日期没有记录。';return}
   $('spanStatus').textContent=r.limited?'不合格和待核记录较多，按槽位和按原因只统计了前 '+200000+' 条。请缩短日期范围。':'';
   const total=$('spanTotal');total.replaceChildren();
-  for(const [name,value,cls] of [['总数',r.total.total],['合格',r.total.passed,'ok'],['不合格',r.total.failed,'ng'],['待核',r.total.hold,'review'],['合格率',rate(r.total.passed,r.total.failed),'ok']]){
+  for(const [name,value,cls] of [['总数',r.total.total],['合格',r.total.passed,'ok'],['不合格',r.total.failed,'ng'],['待核',r.total.hold,'review'],['良率',rate(r.total.passed,r.total.failed,r.total.hold),'ok']]){
    const pair=el(total,'dl');el(pair,'dt',name);el(pair,'dd',value??'—',cls||'')
   }
   const days=$('spanDays');days.replaceChildren();
   for(const d of r.days){
    const tr=el(days,'tr');el(tr,'td',d.day,'tight');
-   cell(tr,d.total);cell(tr,d.passed);cell(tr,d.failed);cell(tr,d.hold);cell(tr,rate(d.passed,d.failed))
+   cell(tr,d.total);cell(tr,d.passed);cell(tr,d.failed);cell(tr,d.hold);cell(tr,rate(d.passed,d.failed,d.hold))
   }
   const slots=$('spanSlots');slots.replaceChildren();
   for(const s of r.slots){const tr=el(slots,'tr');el(tr,'td','槽 '+s.slot);cell(tr,s.failed);cell(tr,s.hold)}

@@ -1,9 +1,10 @@
 """One eight-position M1 inspection and a separately triggered identity check at the ninth RF port."""
 
 from collections import Counter
-from datetime import date
+from datetime import date, datetime
 from hashlib import sha256
 from ipaddress import IPv4Address
+import json
 import math
 import re
 import socket
@@ -11,7 +12,7 @@ import threading
 from time import monotonic, perf_counter
 from uuid import uuid4
 
-from . import m1_inspection as inspection, m23_live, plc_tcp, verify_tcp
+from . import data_center, m1_inspection as inspection, m23_live, plc_tcp, verify_tcp
 from .inkjet import TCP_PORT
 from .inkjet_live import Printer
 from .m1_store import Store, all_unmeasured
@@ -28,13 +29,21 @@ AUTO_DEFAULT = dict(auto_production=False, auto_print=False)
 DEFAULT = dict(v_min=None, v_max=None, dbm_min=None, dbm_max=None, voltage_mode="",
                host="127.0.0.1", port=8766, verify_port=8767, order=SLOTS, plc_protocol="tcp", plc_ip="",
                verify_protocol="tcp", verify_ip="", **NINTH_DEFAULT, **PRINTER_DEFAULT, **AUTO_DEFAULT)
+# Settings are saved one group at a time. Whatever is still missing is asked for when the service opens.
+GROUPS = dict(voltage=("voltage_mode", "v_min", "v_max"), radio=("dbm_min", "dbm_max"),
+              plc=("host", "plc_protocol", "port", "plc_ip"),
+              verify=("verify_protocol", "verify_port", "verify_ip", "verify_rf"),
+              auto=("auto_production", "auto_print"), printer=("printer_host", "printer_port"))
+GROUP_NAMES = dict(voltage="电压参数", radio="蓝牙参数", plc="PLC 参数", verify="复检参数",
+                   auto="自动生产设置", printer="喷码机参数")
 AUTO_PAUSED = "已在本机暂停自动生产"
 AUTO_RETRY_S = 3.0
 # While waiting for the PLC the CMP180 is only checked for reachability, and not more often than this.
 INSTRUMENT_RECHECK_S = 30.0
 
 
-def validate_config(config, *, required=True):
+def validate_config(config, *, required=True, complete=True):
+    """complete=False is for saving: a group may be stored while another one is still unfinished."""
     if isinstance(config, dict):
         # Files and pages older than v0.4.20 carry no ninth-path settings: RF2.4, no PLC notice.
         # Files and pages older than v0.4.21 carry no automatic-production settings: both off.
@@ -42,7 +51,7 @@ def validate_config(config, *, required=True):
                       **NINTH_DEFAULT, **PRINTER_DEFAULT, **AUTO_DEFAULT) | config
     if not isinstance(config, dict) or config.keys() != DEFAULT.keys():
         raise ValueError("请填写完整的一号机参数")
-    plc_tcp.validate_plc(config)
+    plc_tcp.validate_plc(config, complete)
     verify_tcp.validate(config)
     inspection.verify_port(config["verify_rf"])
     if type(config["verify_notify"]) is not bool:
@@ -75,7 +84,16 @@ def validate_config(config, *, required=True):
     if not isinstance(order, list) or not all(type(n) is int for n in order) or sorted(order) != SLOTS:
         raise ValueError("请先在设备设置核对八路射频与 JS320 接线")
     values = [config[k] for k in ("v_min", "v_max", "dbm_min", "dbm_max")]
-    if required or any(x is not None for x in values) or config["voltage_mode"] != "":
+    if not complete:
+        if config["voltage_mode"] not in ("", "baseline", "sleep", "minimum"):
+            raise ValueError("请选择用于判限的电压读数")
+        if any(x is not None and (type(x) not in (int, float) or not math.isfinite(x)) for x in values):
+            raise ValueError("限值须为数字，暂不填写时留空")
+        if None not in values[:2] and not 0 <= values[0] < values[1]:
+            raise ValueError("电压下限须不小于 0 且低于上限")
+        if None not in values[2:] and not values[2] < values[3]:
+            raise ValueError("功率下限须低于上限")
+    elif required or any(x is not None for x in values) or config["voltage_mode"] != "":
         if config["voltage_mode"] not in ("baseline", "sleep", "minimum"):
             raise ValueError("请选择用于判限的电压读数")
         if not (all(type(n) in (int, float) and math.isfinite(n) for n in values)
@@ -176,7 +194,8 @@ class Line:
         self.path = desk.base / "m1-line.local.json"
         raw = self.path.read_bytes() if self.path.exists() else b""
         saved = m23_live._json(raw) if raw else {}
-        self.config = validate_config(saved, required=False) if raw else DEFAULT.copy()
+        self.config = validate_config(saved, required=False, complete=False) if raw else DEFAULT.copy()
+        self.debug = None
         self.printer_saved = PRINTER_DEFAULT.keys() <= saved.keys()
         self.digest = sha256(raw).digest()
         self.saved_order = self.config["order"] if raw else None
@@ -376,7 +395,8 @@ class Line:
                     print_enabled=bool(self.armed and self.print_session), printer=self.printer.state(),
                     printer_saved=self.printer_saved,
                     message=self.message, latest=self.store.latest(), pending=self.store.active(),
-                    stats=self.store.stats(today), verification=self.store.last_verification(),
+                    stats=self.store.stats(today), verification=self.store.last_verification(), debug=self.debug,
+                    groups=GROUPS,
                     verify_ports=inspection.VERIFY_PORTS,
                     auto=dict(enabled=self.config["auto_production"], active=self.auto, hold=self.auto_hold,
                               fatal=self.auto_fatal, note=self.auto_note, print=self.config["auto_print"],
@@ -394,7 +414,10 @@ class Line:
                 gw.stop()
 
     def listen(self):
-        validate_config(self.config, required=False)
+        try:
+            validate_config(self.config, required=False)
+        except ValueError as exc:
+            raise ValueError(f"{exc}。请先在「参数与接口」补全并保存") from None
         active = self.store.active()
         if active:
             plc_tcp.check_change(active["config"], self.config, active)
@@ -456,10 +479,16 @@ class Line:
         if self.stamp != data.get("stamp"):
             raise ValueError("界面已更新，请刷新后核对")
         self._current()
-        if self.gateway and name in ("save", "listen", "manual", "verify", "printer_clear", "printer_resolve"):
+        if self.gateway and name in ("save", "listen", "manual", "verify", "verify_debug", "printer_clear", "printer_resolve"):
             raise ValueError("请先关闭一号机接口")
         if name == "save":
-            config = validate_config(data["config"], required=False)
+            incoming, group = data["config"], data.get("group")
+            if group is not None:
+                if (group not in GROUPS or not isinstance(incoming, dict)
+                        or incoming.keys() != {*GROUPS[group], "order"}):
+                    raise ValueError("请选择要保存的参数组")
+                incoming = dict(self.config) | incoming
+            config = validate_config(incoming, required=False, complete=False)
             active = self.store.active()
             if active:
                 plc_tcp.check_change(active["config"], config, active)
@@ -471,8 +500,9 @@ class Line:
             tmp.replace(self.path)
             self.config, self.digest, self.stamp = config, sha256(raw).digest(), uuid4().hex
             self.saved_order = config["order"]
-            self.printer_saved = True
-            self.message = "已保存八片共用的判定参数"
+            if group in (None, "printer"):
+                self.printer_saved = True
+            self.message = f"已保存{GROUP_NAMES[group]}" if group else "已保存八片共用的判定参数"
         elif name == "listen":
             self.listen()
         elif name == "auto_start":
@@ -524,6 +554,8 @@ class Line:
             obj = dict(request_id="manual." + uuid4().hex, cycle=data["cycle"], slot=data["slot"], qr=data["qr"])
             validate_check(obj)
             self._start_check(obj, manual=True)
+        elif name == "verify_debug":
+            self._start_debug(data.get("qr", ""))
         else:
             raise ValueError("未知的一号机操作")
 
@@ -735,6 +767,58 @@ class Line:
         except RuntimeError as exc:
             self.store.save_verification(dict(record, state="HOLD", reason="无法启动复核"))
             raise ValueError("复核未启动，请核对工作台") from exc
+
+    def _start_debug(self, qr):
+        """Engineering read at the ninth port. It needs no first-test record and leaves the production records alone."""
+        if not isinstance(qr, str) or len(qr) > 256 or qr != qr.strip() or not qr.isprintable():
+            raise ValueError("二维码原文须为 256 个以内的可见字符，不比对时留空")
+        self._admit(True)
+        port = inspection.verify_port(self.config["verify_rf"], self.desk.panel.cfg)
+        self.debug = dict(state="BUSY", port=port, qr=qr, tag_id="", reason=f"正在读取 {port}", folder="",
+                          power_dbm={}, first=None, at=datetime.now().astimezone().isoformat(timespec="seconds"))
+        self.message = f"复检调试：读取 {port}，不写入生产记录"
+        try:
+            return self._run(self.check_debug, self.debug)
+        except RuntimeError as exc:
+            self.debug.update(state="HOLD", reason="未能启动读取")
+            raise ValueError("复检调试未启动，请核对工作台") from exc
+
+    def check_debug(self, record):
+        port, tag, power, first = record["port"], "", {}, None
+        try:
+            tag, folder = inspection.verify_id(self.desk.panel, "debug." + uuid4().hex, self.stop, port)
+            record["folder"] = folder
+            try:
+                report = json.loads((self.desk.panel.root / folder / "report.json").read_text("utf8"))
+                channels = (report.get("rf") or {}).get("channels") or []
+                power = {str(c["channel"]): c.get("nominal_power_dbm") for c in channels
+                         if isinstance(c, dict) and "channel" in c}
+                errors = report.get("errors") or []
+            except (OSError, ValueError, TypeError, KeyError):
+                errors = []
+            if tag:
+                found = data_center.m1_records(self.desk.results, tag=tag).get("rows") or []
+                rows = [r for r in found if str(r.get("tag_id", "")).lower() == tag]
+                if rows:
+                    first = {k: rows[0].get(k) for k in ("cycle", "slot", "status", "started")}
+            if not tag:
+                reason = f"{port} 未读到可靠的标签 ID" + ("：" + str(errors[-1]) if errors else "")
+                state = "HOLD"
+            elif not record["qr"]:
+                reason, state = f"{port} 读到 {tag}", "READ"
+            elif record["qr"].lower() == tag:
+                reason, state = f"二维码与 {port} 读到的 ID 一致", "MATCH"
+            else:
+                reason, state = f"二维码与 {port} 读到的 ID 不一致", "MISMATCH"
+        except (Exception, SystemExit) as exc:
+            print(f"M1 {port} 复检调试失败 {exc}", flush=True)
+            reason, state = f"{port} 读取异常，请检查仪器和接线", "HOLD"
+        with self.desk.operation_lock:
+            if self.stop.is_set():
+                reason, state = "读取被中断", "HOLD"
+            record.update(state=state, tag_id=tag, reason=reason, power_dbm=power, first=first)
+            self.message = "复检调试：" + reason
+            self.worker = None
 
     def check(self, record):
         port = record["port"]

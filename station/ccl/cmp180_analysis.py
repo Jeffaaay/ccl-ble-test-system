@@ -5,6 +5,7 @@ from math import isfinite
 import re
 
 from .ble import decode_mac_address, decode_tag_id, parse_cmp180_response
+from .limits import SEPARATOR, outside
 
 
 FREQUENCIES = {37: 2402, 38: 2426, 39: 2480}
@@ -122,11 +123,23 @@ def parse_payload(text):
         raise MissedBurst(f"广播内容异常，{exc}", 0, partial=True) from exc
 
 
+# Customer wording of each judged RF reading: name, unit, and the words for below and above the limits.
+NAMES = dict(nominal_power_dbm=("功率", "dBm", ("偏低", "偏高")), peak_power_dbm=("峰值功率", "dBm", ("偏低", "偏高")),
+             freq_accuracy_khz=("频率准确度", "kHz", ("低于下限", "高于上限")),
+             freq_drift_khz=("频率漂移", "kHz", ("低于下限", "高于上限")),
+             freq_offset_khz=("频偏", "kHz", ("低于下限", "高于上限")))
+
+
+def _worded(key, value, low, high):
+    name, unit, words = NAMES.get(key, (key, "", ("偏低", "偏高")))
+    return outside(name, value, low, high, unit, words=words)
+
+
 def judge(s, limits):
     s["checks"] = {key: lo <= s[key] <= hi for key, (lo, hi) in limits.items()}
     bad = [name for name, passed in s["checks"].items() if not passed]
     s["outcome"] = "FAIL_SPEC" if bad else "PASS"
-    s["reason"] = "超限 " + ", ".join(bad) if bad else ""
+    s["reason"] = SEPARATOR.join(_worded(key, s[key], *limits[key]) for key in bad)
     s["reliability"] = 0
 
 
@@ -147,7 +160,7 @@ def decide(channels):
         state, status, reason = "RUN_NOT_CONFIRMED", "HOLD", "不足两频道确认同一编号"
     elif failed:
         state, status = "RUN_FAIL", "NG"
-        reason = "，".join(f"{c['channel']} 频道 {c['reason']}" for c in failed)
+        reason = SEPARATOR.join(f"{c['channel']} 频道{part}" for c in failed for part in c["reason"].split(SEPARATOR))
     elif len(confirmed) == 3 and all(c["outcome"] == "PASS" for c in confirmed):
         state, status, reason = "RUN_PASS", "OK", "三频道编号一致，五项射频指标均合格"
     else:

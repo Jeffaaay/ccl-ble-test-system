@@ -81,7 +81,7 @@ def build():
                      "hp_codes","cmw_live","field_results","live_panel","web","station","simulator","m1_followup",
                      "desk","diagnostic","wire","plc","pulse_analysis","workflow","inkjet","inkjet_live","switch","transport",
                      "m1_store","m1_inspection","m1_rf_evidence","m1_line","m2_store","m2_socket","m2_line","plc_tcp","line_tcp",
-                     "scan_tcp","verify_tcp","data_center","station_home"]:
+                     "scan_tcp","verify_tcp","data_center","station_home","limits"]:
             copyfile(ROOT/"ccl"/f"{name}.py",src/"ccl"/f"{name}.py")
         copyfile(ROOT/"field.py",src/"field.py")
         data = []

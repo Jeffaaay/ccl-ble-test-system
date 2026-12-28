@@ -404,16 +404,16 @@ function formatLimits(data){
 function stats(id,day,data){
  const root=$(id);root.replaceChildren();const title=el(root,'div');
  el(title,'b',id==='todayStats'?'今日扫码':'当日扫码');el(title,'small',day).style.display='block';
- const judged=data.passed+data.failed;
- const values={...data,judged,yieldPct:judged?(100*data.passed/judged).toFixed(1)+'%':'—'};
- for(const [label,key,cls] of [['总数','total'],['已判','judged'],['合格','passed','ok'],['不合格','failed','ng'],['待核','hold','review'],['排队中','waiting'],['良率','yieldPct','ok']]){
+ const tested=data.passed+data.failed+data.hold;
+ const values={...data,tested,yieldPct:tested?(100*data.passed/tested).toFixed(1)+'%':'—'};
+ for(const [label,key,cls] of [['总数','total'],['已检测','tested'],['合格','passed','ok'],['不合格','failed','ng'],['待核','hold','review'],['排队中','waiting'],['良率','yieldPct','ok']]){
   const pair=el(root,'dl');el(pair,'dt',label);el(pair,'dd',values[key]??'—',cls);
   if(key==='total'){
    pair.title='总数和良率均不含已清队和调试复测记录。';
    if(Number.isInteger(data.cleared))el(pair,'small','已清队 '+data.cleared,'clearedCount')
    if(data.retested)el(pair,'small','复测 '+data.retested,'clearedCount review')
   }
-  if(key==='yieldPct')pair.title='合格数 ÷ 已判数。待核、排队、测量中和已清队均不计入。'
+  if(key==='yieldPct')pair.title='合格数 ÷ 已检测数。待核算在已检测里；排队、测量中和已清队的不算。各页面算法相同。'
  }
 }
 function codes(tr,row){

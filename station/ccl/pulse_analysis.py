@@ -8,6 +8,18 @@ import numpy as np
 
 FS = 1_000_000
 SMOOTH = int(50 * 1e-6 * FS)
+# Waveform validity. A resistance verdict is only given for a trace that looks like a battery:
+# a positive, steady baseline with no mains-locked disturbance. See docs/Pulse.md.
+BATTERY_MIN_V = 2.0        # a baseline below this is not a battery under test
+REVERSED_V = -0.5          # a baseline below this is a reversed connection
+COLLAPSE_V = 1.0           # a battery line never dips this low while its tag transmits
+SPIKE_V = 0.3              # nor does it rise this far above its own baseline
+NOISE_LIMIT_MV = 50.0      # robust noise of a steady battery line is a few millivolts
+MAINS_HZ = (50, 60)
+MAINS_LIMIT_MV = 20.0      # peak-to-peak mains component outside the pulses
+MAINS_GAP_MS = 1.5         # pulse spacing this close to whole mains periods is mains, not a tag
+MAINS_SETS = 5
+INVALID = ("no_voltage", "reversed", "mains", "abnormal")
 
 
 def _regions(mask, gap):
@@ -26,6 +38,80 @@ def _smooth(v):
     acc = np.cumsum(np.insert(v, 0, 0.0))
     means = (acc[SMOOTH:] - acc[:-SMOOTH]) / SMOOTH
     return np.pad(means, SMOOTH // 2, mode="edge")
+
+
+def _mains(v, regions):
+    """Largest 50/60 Hz component of the trace outside the pulse sets, as (Hz, mV peak-to-peak)."""
+    if len(v) < FS // 20:
+        return None, None
+    step = 100
+    quiet = np.ones(len(v), dtype=bool)
+    for start, end in regions:
+        quiet[max(0, start - 1000):end + 2000] = False
+    quiet = quiet[::step]
+    if quiet.sum() < len(quiet) // 4:
+        return None, None
+    t = np.arange(len(v), dtype=np.float64)[::step][quiet] / FS
+    y = v[::step][quiet]
+    best = None, None
+    for hz in MAINS_HZ:
+        if t[-1] - t[0] < 2 / hz:
+            continue
+        w = 2 * np.pi * hz * t
+        basis = np.column_stack((np.ones_like(t), t - t.mean(), np.sin(w), np.cos(w)))
+        fit = np.linalg.lstsq(basis, y, rcond=None)[0]
+        pp = 2000 * float(np.hypot(fit[2], fit[3]))
+        if best[1] is None or pp > best[1]:
+            best = hz, pp
+    return best
+
+
+def _mains_locked(regions):
+    """The mains frequency whose period the sets repeat at, if any.
+
+    Interference returns every mains cycle. A tag never keeps that spacing over five sets: its
+    advertising interval carries a random delay, and the tags seen so far repeat every 54 to 57 ms.
+    """
+    if len(regions) < MAINS_SETS:
+        return None
+    gaps = np.diff([start for start, _ in regions]) / FS * 1000
+    for hz in MAINS_HZ:
+        if np.mean(np.abs(gaps - 1000 / hz) <= MAINS_GAP_MS) >= 0.8:
+            return hz
+    return None
+
+
+def _validity(v, baseline, noise, regions, result):
+    """Set a status and a plain reason when the trace is not a battery line. Returns True when it is one."""
+    low, high = float(v.min()), float(v.max())
+    result.update(trace_min_v=low, trace_max_v=high)
+    if baseline < REVERSED_V:
+        result.update(status="reversed", detail=f"电压为负（基线 {baseline:.3f} V），请检查极性")
+        return False
+    if baseline < BATTERY_MIN_V:
+        result.update(status="no_voltage",
+                      detail=f"未检测到有效电压（基线 {baseline:.3f} V，低于 {BATTERY_MIN_V:g} V），请检查产品、探针和接线")
+        return False
+    hz, pp = _mains(v, regions)
+    result.update(mains_hz=hz, mains_mvpp=pp)
+    if pp is not None and pp >= MAINS_LIMIT_MV:
+        result.update(status="mains", detail=f"疑似工频干扰：{hz} Hz 分量峰峰值 {pp:.0f} mV，不出电阻结论，请检查接地和接线")
+        return False
+    locked = _mains_locked(regions)
+    if locked:
+        result.update(mains_hz=locked, status="mains",
+                      detail=f"疑似工频干扰：压降每 {1000 / locked:.1f} ms 重复一次，与 {locked} Hz 同步，不出电阻结论")
+        return False
+    if low < COLLAPSE_V:
+        result.update(status="abnormal", detail=f"波形异常：电压瞬间跌到 {low:.2f} V，不出电阻结论")
+        return False
+    if high - baseline > SPIKE_V:
+        result.update(status="abnormal", detail=f"波形异常：出现高于基线 {high - baseline:.2f} V 的尖峰，不出电阻结论")
+        return False
+    if noise * 1000 > NOISE_LIMIT_MV:
+        result.update(status="abnormal", detail=f"波形异常：电压不稳（噪声 {noise * 1000:.0f} mV），不出电阻结论")
+        return False
+    return True
 
 
 def _measure_set(v, start, end, noise, voltage_epsilon):
@@ -67,6 +153,8 @@ def _analyze(raw, result):
     regions = _regions(v < baseline - depth, 10_000)
     result.update(baseline_v=baseline, noise_mv=noise * 1000,
                   detect_depth_mv=depth * 1000, sets_found=len(regions))
+    if not _validity(v, baseline, noise, regions, result):
+        return
     pulses = result["pulses"]
     limit = result["fail_threshold_ohm"]
     comparison_limit = limit + min(1e-8, limit * 1e-9)
@@ -107,12 +195,16 @@ def _analyze(raw, result):
 
 def analyze_voltage(samples, fs=FS, *, assumed_current_ma=14.5, fail_threshold_ohm=10.0,
                     pulse_sets_required=3, capture_max_sets=10) -> dict:
-    """One contiguous 1 MS/s trace in volts. Only status='ok' has a resistance verdict."""
+    """One contiguous 1 MS/s trace in volts. Only status='ok' has a resistance verdict.
+
+    A trace that is not a battery line ends as no_voltage, reversed, mains or abnormal, with the reason in detail.
+    """
     result = dict(status="error", overall=None, detail="", fs=None, samples=0, capture_s=None,
                   assumed_current_ma=None, fail_threshold_ohm=None, pulse_sets_required=None,
                   capture_max_sets=None, baseline_v=None, noise_mv=None, detect_depth_mv=None,
                   sets_found=0, edge_incomplete=0, sets_valid=0, n_pulses_used=0,
                   r_avg_ohm=None, r_min_ohm=None, r_max_ohm=None, dv_avg_mv=None,
+                  trace_min_v=None, trace_max_v=None, mains_hz=None, mains_mvpp=None,
                   pulses=[], rejected=[])
     try:
         if any(isinstance(x, bool) or not isinstance(x, Real) or not isfinite(x) or x <= 0
