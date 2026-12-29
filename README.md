@@ -1,5 +1,7 @@
 # CCL 蓝牙标签测试 · 三机联调
 
+Three-station test system for Bluetooth tags, battery measurements and RF checks. Integration is in progress. See the [verification status](STATUS.md) for bench results, offline checks and remaining work.
+
 **v0.4.24 联调版 · [三机进度与验证范围](STATUS.md) · [三号机开发交接](docs/M3-HANDOFF.md)**
 
 **从 v0.4.22 或更早版本升级时，请先核对一、二号机 PLC 程序。** 每批只发一次 1，按槽位收八位 0/1，0 合格，1 不合格。取消 ACK、带编号请求、英文状态和自动重发。未授权、忙或待核时不回包，超时或未收齐八位须停机核对。第九路复核只回复核端。
